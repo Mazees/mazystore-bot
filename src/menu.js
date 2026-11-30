@@ -71,8 +71,15 @@ export class InteractiveMenu {
       for (let start = 0; start < rows.length; start += 10) sections.push({ title: start ? 'Pilihan lanjutan ' + (start / 10 + 1) : 'Pilihan', rows: rows.slice(start, start + 10) });
       buttons.push({ name: '', buttonParamsJson: '' }, { name: 'single_select', buttonParamsJson: JSON.stringify({ title, sections, icon: 'DEFAULT' }) });
     }
+    const description = menu.options.map(option => {
+      const [title, ...details] = option.label.split('\n');
+      const heading = '*' + title.replace(/[*`\x00-\x1f]/g, '').trim() + '*';
+      return details.length
+        ? ['┌  ' + heading, ...details.map((line, index) => (index === details.length - 1 ? '└  ' : '│  ') + line)].join('\n')
+        : '• ' + heading;
+    }).join('\n\n');
     const message = generateWAMessageFromContent(jid, {
-      interactiveMessage: { header, body: { text: menu.question }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
+      interactiveMessage: { header, body: { text: menu.question + '\n\n────────────────────\n\n' + description }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
         buttons, messageParamsJson: '{}',
       } },
     }, { userJid: socket.user?.id, messageId: id });
