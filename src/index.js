@@ -1,3 +1,4 @@
+import { buttonReplyId } from './button-test.js';
 import { NavigationPoll } from './poll.js';
 import makeWASocket, { BufferJSON, DisconnectReason, downloadContentFromMessage, jidNormalizedUser, normalizeMessageContent } from 'baileys';
 import pino from 'pino';
@@ -81,10 +82,10 @@ async function processMessage(m, sock) {
     await transport.text(jid, 'Pesan terlalu panjang. Maksimal 6000 karakter.', `${seenId}:length`);
     return;
   }
-  const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId || content.imageMessage?.contextInfo?.stanzaId;
+  const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId || content.imageMessage?.contextInfo?.stanzaId || content.interactiveResponseMessage?.contextInfo?.stanzaId || content.buttonsResponseMessage?.contextInfo?.stanzaId || content.templateButtonReplyMessage?.contextInfo?.stanzaId;
   try {
-    await bot.handle({ jid, buyer, selfChat, id: m.key.id, text, image, document, quotedId });
-    status.database = true;
+    const result = await bot.handle({ jid, buyer, selfChat, id: m.key.id, text, image, document, quotedId, buttonReply: buttonReplyId(content) });
+    if (result?.databaseChecked !== false) status.database = true;
   } catch (error) {
     const known = error.status && error.status < 500;
     const mediaError = error.message?.startsWith('Gambar terlalu besar');

@@ -1,3 +1,4 @@
+import { ButtonTest } from './button-test.js';
 import { NavigationPoll } from './poll.js';
 import { AdminNavigation } from './admin/navigation.js';
 import { BuyerNavigation } from './buyer.js';
@@ -8,6 +9,7 @@ export class StoreBot {
   constructor(api, transport, config, local, runtime = () => ({ whatsapp: Boolean(transport.socket) }), reportError = () => {}) {
     this.api = api; this.polls=new NavigationPoll(local,transport); this.transport=transport;
     this.config = config;
+    this.buttonTest = new ButtonTest(local, transport, config.adminJid);
     this.admin = new AdminNavigation(api, transport, local, runtime, config, reportError);
     this.buyer = new BuyerNavigation(api, transport, config, local);
   }
@@ -29,6 +31,7 @@ export class StoreBot {
   }
 
   async handle(message) {
+    if (await this.buttonTest.handle(message)) return { databaseChecked: false };
     if (message.buyer !== this.config.adminJid || message.selfChat) return this.buyer.handle(message);
     let owner;
     try { owner = await this.api.customer(message.buyer); }
