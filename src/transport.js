@@ -68,7 +68,11 @@ export class Transport {
         if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
         let content;
         try {
-          content = job.payload.kind === 'qris'
+          if (job.payload.kind === 'broadcast_image') {
+            const image = this.store.authGet(job.payload.mediaKey);
+            if (!image) throw new Error('Gambar broadcast tidak tersedia.');
+            content = {image:Buffer.from(image,'base64'),caption:job.payload.text};
+          } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
             : { text: job.payload.text };
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }

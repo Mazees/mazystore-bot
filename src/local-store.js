@@ -86,9 +86,11 @@ export class LocalStore {
   broadcastSummary() {
     return this.db.prepare("SELECT COALESCE(SUM(status='broadcast'),0) AS pending,COALESCE(SUM(status='sent'),0) AS sent,COALESCE(SUM(status='uncertain'),0) AS uncertain FROM outbox WHERE id LIKE 'broadcast:%'").get();
   }
-  queueBroadcast(key, recipients, text) {
+  queueBroadcast(key, recipients, text, image = null) {
     this.transaction(() => {
-      for (const jid of recipients) this.enqueue(`broadcast:${key}:${jid}`, jid, { kind: 'text', text }, 'broadcast');
+      const mediaKey = 'broadcast-image:' + key;
+      if (image && recipients.length && !this.authGet(mediaKey)) this.authSet(mediaKey, image.toString('base64'));
+      for (const jid of recipients) this.enqueue(`broadcast:${key}:${jid}`, jid, image ? {kind:'broadcast_image',text,mediaKey} : {kind:'text',text}, 'broadcast');
     });
   }
   cancelBroadcast() { return this.db.prepare("UPDATE outbox SET status='cancelled' WHERE status='broadcast'").run().changes; }
@@ -117,6 +119,10 @@ export class LocalStore {
       if(record.created<Date.now()-30*60000)this.authSet(row.key,null);
     }
     this.db.prepare("DELETE FROM outbox WHERE created<? AND status!='broadcast'").run(cutoff);
+    for (const {key} of this.db.prepare("SELECT key FROM auth WHERE key LIKE 'broadcast-image:%'").all()) {
+      const prefix = 'broadcast:' + key.slice('broadcast-image:'.length) + ':';
+      if (!this.db.prepare('SELECT 1 FROM outbox WHERE substr(id,1,?)=? LIMIT 1').get(prefix.length,prefix)) this.authSet(key,null);
+    }
     this.db.prepare('DELETE FROM retry_messages WHERE created<?').run(cutoff);
     this.db.prepare('DELETE FROM seen WHERE created<?').run(Date.now() - 7 * DAY);
     this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');

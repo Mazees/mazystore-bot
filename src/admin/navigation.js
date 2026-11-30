@@ -102,16 +102,20 @@ export class AdminNavigation {
       if (!ctx.state || ctx.state.uiVersion !== UI_VERSION) return await this.show(ctx, { screen: 'home' }, 'Buka menu admin untuk melanjutkan.');
       if(message.pollOption) {const option=ctx.state.options?.[text];if(option)return await this.select(ctx,option,event);}
       if (command === '/kembali' || command === '/batal') return await this.show(ctx,ctx.state,'Gunakan menu untuk Kembali atau Beranda.');
+      if (ctx.state.screen === 'broadcastInput') {
+        if (message.document) return await this.show(ctx, ctx.state, 'Kirim foto sebagai gambar, bukan dokumen.');
+        if ((!message.image && !text) || text.length > 2000) return await this.show(ctx, ctx.state, 'Kirim teks 1–2000 karakter atau foto dengan caption opsional maksimal 2000 karakter.');
+        let image = null;
+        try { if (message.image) image = await message.image(); }
+        catch (error) { return await this.show(ctx, ctx.state, error.message?.startsWith('Gambar terlalu besar') ? error.message : 'Gambar belum berhasil diunduh. Kirim ulang foto untuk broadcast.'); }
+        return await this.apply(ctx, child(ctx.state, { pending: { kind:'broadcast',key:ctx.state.draft.key,text,image } }));
+      }
       if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui WA buyer, bukan bot.');
       if (ctx.state.screen === 'testimonialLink') {
         try {
           await this.testimonials.setChannel(text);
         } catch (error) { return await this.show(ctx, ctx.state, error.message); }
         return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, '✓ Saluran tersimpan.');
-      }
-      if (ctx.state.screen === 'broadcastInput') {
-        if (!text || text.length > 2000) return await this.show(ctx, ctx.state, 'Pesan broadcast wajib 1–2000 karakter.');
-        return await this.apply(ctx, child(ctx.state, { pending: { kind: 'broadcast', key: ctx.state.draft.key, text } }));
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
@@ -217,11 +221,12 @@ export class AdminNavigation {
     } else if (s.screen === 'broadcast') {
       path += ' › Broadcast';
       const counts = this.local.broadcastSummary();
-      body = `Broadcast teks ke pelanggan yang tercatat pernah chat bot.\nNomor admin dan bot dikecualikan.\n\nAntrean: ${counts.pending}\nTerkirim ke WA: ${counts.sent}\nPerlu diperiksa: ${counts.uncertain}\n\nRingkasan kiriman tersimpan 24 jam; bukan tanda dibaca.`;
+      const customers = (await this.recipients()).length;
+      body = `*PELANGGAN BOT*\nTotal pelanggan: *${customers}*\n\nBroadcast teks atau gambar ke pelanggan yang pernah chat bot. Nomor admin dan bot dikecualikan.\n\nAntrean saat ini: ${counts.pending}`;
       choices([{ type: 'newBroadcast', label: 'Tulis broadcast' }, { type: 'refresh', label: 'Perbarui status' }, ...(counts.pending ? [{ type: 'cancelBroadcast', label: 'Hentikan sisa antrean broadcast' }] : [])]);
     } else if (s.screen === 'broadcastInput') {
       path += ' › Broadcast › Tulis pesan';
-      body = 'Ketik pesan broadcast (1–2000 karakter).\nSaat ini mendukung teks saja.\n\nPesan langsung masuk antrean setelah dikirim di sini. Pilih Kembali pada menu untuk batal.';
+      body = 'Kirim teks (1–2000 karakter) atau foto dengan caption opsional maksimal 2000 karakter.\nGambar maksimal 5 MB.\n\nBroadcast langsung masuk antrean setelah dikirim di sini. Pilih Kembali pada menu untuk batal.';
     } else if (s.screen === 'orderGroups') {
       path += ' › Pesanan & pembayaran';
       body = choices([
@@ -497,7 +502,7 @@ export class AdminNavigation {
     const pending = s.pending;
     if (pending.kind === 'broadcast') {
       const recipients = await this.recipients();
-      this.local.queueBroadcast(pending.key, recipients, pending.text);
+      this.local.queueBroadcast(pending.key, recipients, pending.text, pending.image);
       return this.show(ctx, { screen: 'broadcast', back: { screen: 'home' } }, recipients.length ? `✓ Broadcast untuk ${recipients.length} pelanggan masuk antrean.` : 'Belum ada pelanggan yang dapat menerima broadcast.');
     }
     if (pending.kind === 'cancelBroadcast') {
