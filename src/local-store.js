@@ -98,7 +98,7 @@ export class LocalStore {
     if (row && this.decrypt(row.payload).kind === 'delivery') return 0;
     return this.transaction(()=>{
       const result=this.db.prepare("UPDATE outbox SET status=CASE WHEN id LIKE 'broadcast:%' THEN 'broadcast' ELSE 'pending' END,wa_id=NULL WHERE id=? AND status='uncertain'").run(id).changes;
-      if(result && this.decrypt(row.payload).kind==='qris')this.db.prepare("UPDATE outbox SET status='pending',wa_id=NULL WHERE id=? AND status='retired'").run(id+':poll');
+      if(result && this.decrypt(row.payload).kind==='qris')for(const suffix of [':poll',':menu'])this.db.prepare("UPDATE outbox SET status='pending',wa_id=NULL WHERE id=? AND status='retired'").run(id+suffix);
       return result;
     });
   }
@@ -113,7 +113,7 @@ export class LocalStore {
     const cutoff = Date.now() - DAY;
     for(const row of this.db.prepare("SELECT key,value FROM auth WHERE key LIKE 'poll:%'").all()) {
       const record=this.decrypt(row.value);
-      if(record.menu?.route==='order' && !record.used)continue;
+      if(!record.used)continue;
       if(record.created<Date.now()-30*60000)this.authSet(row.key,null);
     }
     this.db.prepare("DELETE FROM outbox WHERE created<? AND status!='broadcast'").run(cutoff);

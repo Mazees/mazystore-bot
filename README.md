@@ -84,9 +84,9 @@ Pastikan `/home/container`/folder project tetap tersimpan setelah restart. Panel
 
 ### Tampilan bersama buyer dan admin
 
-Menu buyer/admin, detail order, pembayaran, CLAIM, dan caption foto mengikuti gaya Mazy Store: header dekoratif pendek, judul tebal, pemisah bagian, serta pilihan bernomor 01, 02, dan seterusnya. Pilihan produk memakai blok terbuka ┌ / │ / └; rincian dan petunjuk memakai teks regular. Tidak memakai monospace atau pemotongan lebar kolom. Harga, jumlah katalog dan label pilihan tetap berasal dari database. WhatsApp membungkus teks sesuai layar; ID dan link tetap utuh.
+Menu buyer/admin, detail order, pembayaran, CLAIM, dan caption foto mengikuti gaya Mazy Store: header dekoratif pendek, judul tebal, pemisah bagian, serta pilihan di daftar interaktif. Rincian dan petunjuk memakai teks regular. Tidak memakai monospace atau pemotongan lebar kolom. Harga, jumlah katalog dan label pilihan tetap berasal dari database. WhatsApp membungkus teks sesuai layar; ID dan link tetap utuh.
 
-Semua pilihan navigasi menggunakan polling satu jawaban, termasuk Kembali dan Beranda. Angka yang diketik hanya untuk data seperti harga dan kuantitas; tidak memilih menu. `/admin` dan `/menu` tetap menjadi pintu masuk.
+Semua pilihan navigasi menggunakan daftar interaktif melalui tombol **Menu**, termasuk Kembali dan Beranda. Angka yang diketik hanya untuk data seperti harga dan kuantitas; tidak memilih menu. `/admin` dan `/menu` tetap menjadi pintu masuk.
 
 Jumlah varian hanya ditampilkan pada menu admin di samping kategori, misalnya `CHATGPT API KEY (0)`. Varian Ready dan Kosong termasuk hitungan tersebut. Buyer melihat harga varian Ready atau Belum tersedia, tanpa hitungan `(n)`. Kategori kosong pada admin menampilkan Tambah varian, Ubah nama katalog, Hapus katalog, Kembali, dan Beranda.
 
@@ -148,7 +148,7 @@ Di **Pesanan & pembayaran → Semua pesanan & riwayat → Selesai → pilih ID**
 
 Autotesti memakai pengiriman gambar dan caption secara langsung, tanpa antrean dan tanpa retry otomatis. Untuk kompatibilitas Baileys rc14, gambar saluran diunggah mentah ke endpoint newsletter/newsletter-image, memakai media handle dan metadata gambar pada stanza newsletter. Jalur ini khusus saluran; gambar bukti dan QRIS chat pribadi tetap memakai jalur Baileys biasa. Pesan sukses hanya diberikan setelah ACK server dengan ID posting saluran diterima. ID lokal sendMessage saja tidak dianggap sukses. Penolakan server atau upload gagal ditampilkan sebagai gagal; timeout/ACK tanpa ID server ditampilkan sebagai belum pasti. Posting yang dihapus boleh diposting ulang manual dengan ID pengiriman baru. Jika file gambar tidak dapat dibaca, posting dihentikan dengan petunjuk untuk memperbarui aset; tidak mengirim posting teks terpisah. Setiap posting memeriksa ulang role bot. Jika bot bukan lagi admin, fitur dinonaktifkan. Kegagalan koneksi/pemeriksaan role tidak mengubah pengaturan. Posting gagal tetap mempertahankan order Selesai dan memberi pemberitahuan kepada admin. Pengiriman yang timeout atau hasilnya tidak pasti harus diperiksa di saluran sebelum mencoba manual agar tidak menggandakan posting. Saluran yang baru disimpan mempertahankan status Aktif/Nonaktif sebelumnya.
 
-Menu navigasi biasa kedaluwarsa setelah 30 menit. Polling notifikasi tindakan order yang belum dipakai tetap disimpan melintasi restart dan selalu membaca ulang status order sebelum bertindak. Daftar panjang memakai halaman polling berisi 10 item. Input nama, harga, alasan, dan stok tetap diketik; Kembali dan Beranda tersedia melalui polling. Tindakan berjalan tanpa layar konfirmasi tambahan.
+Menu, konteks order, dan draft tidak kedaluwarsa. Setiap kartu menyimpan pilihan sendiri secara terenkripsi di SQLite lokal dan tetap dapat digunakan setelah restart atau membuka submenu lain. Data serta status diperiksa ulang sebelum tindakan. Daftar panjang digulir dalam satu menu, dengan maksimal 10 baris per bagian. Input nama, harga, alasan, dan stok tetap diketik; Kembali dan Beranda tersedia melalui Menu. Tindakan selain penghapusan berjalan tanpa layar konfirmasi tambahan.
 
 Jika terjadi error, `ADMIN_INTERNAL` berarti kegagalan kode menu, `API_NETWORK` berarti koneksi/timeout D1, `API_RESPONSE` berarti respons tidak sesuai (misalnya URL salah), dan `API_HTTP` menampilkan status penolakan/gangguan D1. Console mencatat kode, jenis error, layar, dan lokasi source tanpa isi pesan atau secret. Periksa status order sebelum mengulangi tindakan. Request baca serta pembuatan/tindakan order dengan kunci idempotensi mencoba ulang satu kali saat gangguan koneksi/5xx; perubahan katalog tidak diulang otomatis.
 
@@ -231,7 +231,7 @@ Kode aktivasi: ABCD-1234
 Petunjuk: redeem di halaman aktivasi.
 ```
 
-Satu blok adalah satu paket barang. Batch diperiksa dan disimpan seluruhnya atau ditolak seluruhnya. Event WA yang sama tidak menggandakan impor; pesan/file baru dianggap batch baru. Stok **Tersedia** dapat diedit atau dihapus permanen; stok yang sudah **Dipesan/Terjual** tidak dapat diubah. Edit yang bersamaan dengan checkout ditolak. Tidak ada konfirmasi tambahan; `/kembali` membatalkan form.
+Satu blok adalah satu paket barang. Batch diperiksa dan disimpan seluruhnya atau ditolak seluruhnya. Event WA yang sama tidak menggandakan impor; pesan/file baru dianggap batch baru. Stok **Tersedia** dapat diedit atau dihapus permanen; stok yang sudah **Dipesan/Terjual** tidak dapat diubah. Edit yang bersamaan dengan checkout ditolak. Penghapusan meminta konfirmasi; pilih Kembali pada menu untuk membatalkan form.
 
 Checkout mengunci stok secara atomik sesuai kuantitas sebelum QRIS dikirim. Pembatalan sebelum pembayaran disetujui melepaskan stok; penolakan bukti mempertahankan stok selama order aktif. Tidak ada kedaluwarsa order otomatis. Katalog/varian dengan order otomatis aktif belum bisa dihapus.
 
@@ -241,10 +241,14 @@ Restart tidak mengalokasikan ulang atau mengulang kiriman yang mungkin sudah sam
 
 Migrasi `0007_inventory.sql` menambah stok, alokasi, mode snapshot order, dan catatan pengiriman. Isi stok dienkripsi oleh bot menggunakan **DATA_KEY yang sama** sebelum disimpan di D1. Cadangkan DATA_KEY secara terpisah bersama backup D1; kehilangan/mengganti kunci membuat stok lama tidak dapat dibaca. Untuk instalasi yang belum memiliki migrasi 0007, jalankan `npm run db:remote` dari laptop sebelum memperbarui bot panel. Tidak perlu deploy Worker. Instalasi yang sudah memakai gudang tidak perlu migrasi ulang.
 
-## Navigasi polling
+## Navigasi interaktif
 
-Menu buyer dan admin memakai polling satu jawaban. Pilih opsi untuk membuka submenu; polling sebelumnya diminta dihapus setelah vote diproses. Input jumlah, harga, nama, alasan, deskripsi, dan stok tetap berupa teks. Daftar lebih dari 12 opsi dibagi menjadi halaman polling (10 item dan pilihan pindah halaman). Isi menu tetap berada di pertanyaan polling.
+Menu buyer dan admin memakai tombol **Menu** yang membuka daftar pilihan. Banner memakai `assets/menu-banner.png` dengan proporsi asli; hasil upload dipakai bersama selama 15 menit. Pilihan dan deskripsi berada di daftar, tanpa mengulang angka di badan pesan. Kartu tetap berada di chat dan bisa dibuka lagi.
 
-Setelah QRIS ditampilkan, pilih **Sudah Bayar** pada polling pembayaran untuk melanjutkan ke pengiriman foto bukti. Mengetik `/done` membuka polling yang sama. Tindakan admin pada order dan foto bukti tersedia melalui polling terikat ID order. Shortcut reply `/setujui`, `/selesaikan`, `/tolakbukti`, `/batal`, dan `/refund` tetap didukung untuk pesan pesanan lama. `/menu` dan `/admin` merupakan pintu masuk; mengetik angka tidak memilih menu. Navigasi Kembali/Beranda menggunakan polling, termasuk saat mengisi form.
+Pembayaran mengirim dua pesan: gambar QRIS beserta rincian, kemudian kartu Menu. Pilih **Sudah Bayar** untuk melanjutkan ke pengiriman foto bukti. Input jumlah, harga, nama, alasan, deskripsi, dan stok tetap melalui teks atau dokumen pada formulir yang sesuai. `/menu` dan `/admin` menjadi pintu masuk; angka teks tidak memilih navigasi.
 
-Polling notifikasi order yang belum dipakai tidak ikut pembersihan menu 30 menit. Identitas PN/LID pembuat polling disimpan bersama kunci terenkripsi untuk membaca vote setelah restart. Polling yang sudah dipakai, kedaluwarsa, atau kehilangan data memberikan pemberitahuan pemulihan. Jika data polling sudah terhapus oleh versi lama, buka `/admin → Pesanan & pembayaran` untuk memilih order dan memperoleh pilihan terbaru; data kunci lama tidak dapat dibuat ulang. Folder data dan DATA_KEY harus tetap sama saat restart.
+Setiap kartu terikat pada pemilik, tujuan dan konteksnya sendiri, tanpa batas waktu. Menu order lama membaca ulang status dan versi sebelum bertindak, termasuk setelah restart. Klik ganda pada tindakan perubahan tidak menggandakan transaksi; Posting testimoni manual boleh diulang. Membuka formulir dari kartu lama memulai formulir baru; draft aktif tidak kedaluwarsa selama admin tidak berpindah alur.
+
+Polling lama masih dapat diproses jika referensinya tersedia. Shortcut reply `/setujui`, `/selesaikan`, `/tolakbukti`, `/batal`, dan `/refund` tetap didukung untuk pesan pesanan lama. Referensi yang sudah dihapus versi terdahulu tidak dapat dibuat ulang; buka `/admin` atau `/menu` untuk memperoleh kartu terbaru. Folder data dan `DATA_KEY` harus tetap sama saat restart.
+
+Menu **Hapus semua stok tersedia** tersedia pada detail varian Otomatis. Semua penghapusan katalog, varian, stok satuan, dan seluruh stok meminta konfirmasi permanen melalui Menu. Jika stok berubah sebelum konfirmasi dijalankan, penghapusan seluruh stok ditolak; stok Dipesan/Terjual tetap dipertahankan.

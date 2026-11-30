@@ -7,13 +7,6 @@ export function renderMessage(title, sections = []) {
   return header + (body.length ? '\n\n' + body.join('\n\n────────────────────\n\n') : '');
 }
 
-export const numbered = choices => choices.map((choice, i) => {
-  const [title, ...details] = clean(typeof choice === 'string' ? choice : choice.label).split('\n');
-  const label = bold(`${String(i + 1).padStart(2, '0')} | ${title}`);
-  if (!details.length) return `${i === choices.length - 1 ? '└' : '├'}  ${label}`;
-  return [`┌  ${label}`, ...details.map((line, index) => `${index === details.length - 1 ? '└' : '│'}  ${line}`)].join('\n');
-}).join('\n\n');
-
 // Keep titles, links, and ordinary words together across WhatsApp messages.
 export function splitMessage(text, limit = 4000) {
   if (Array.from(text).length <= limit) return [text];

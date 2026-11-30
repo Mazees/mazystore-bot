@@ -35,6 +35,17 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
       ]);
       return { added: data.items.length };
     }
+    if (method === 'POST' && id === 'all' && data.mode === 'delete_all') {
+      if (typeof data.variantId !== 'string' || !Array.isArray(data.items) || !data.items.length || data.items.some(item => typeof item?.id !== 'string' || !Number.isSafeInteger(item.version)) || new Set(data.items.map(item => item.id)).size !== data.items.length) fail(400,'Daftar stok tidak valid.');
+      const result = await sql(db,`WITH expected AS (SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.version') AS version FROM json_each(?))
+        DELETE FROM inventory WHERE variant_id=? AND state='available'
+        AND EXISTS(SELECT 1 FROM variants WHERE id=? AND delivery_mode='auto')
+        AND (SELECT COUNT(*) FROM inventory WHERE variant_id=? AND state='available')=?
+        AND (SELECT COUNT(*) FROM inventory i JOIN expected e ON e.id=i.id AND e.version=i.version WHERE i.variant_id=? AND i.state='available')=?`,
+        JSON.stringify(data.items),data.variantId,data.variantId,data.variantId,data.items.length,data.variantId,data.items.length).run();
+      if (result.meta.changes !== data.items.length) fail(409,'Stok berubah sejak konfirmasi. Tidak ada stok dihapus; buka detail varian dan pilih ulang.');
+      return { deleted:result.meta.changes };
+    }
     if (method === 'POST' && id) {
       if (!['edit','delete'].includes(data.mode) || !Number.isSafeInteger(data.expectedVersion) || data.mode === 'edit' && !encrypted(data.payload)) fail(400,'Perubahan stok tidak valid.');
       const result = data.mode === 'delete'

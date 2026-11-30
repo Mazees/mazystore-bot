@@ -1,26 +1,9 @@
-import { randomBytes, createHash } from 'node:crypto';
-import { decryptPollVote, generateMessageIDV2, jidNormalizedUser } from 'baileys';
+import { createHash } from 'node:crypto';
+import { decryptPollVote, jidNormalizedUser } from 'baileys';
 
 export class NavigationPoll {
   constructor(local,transport) { this.local=local;this.transport=transport; }
-  async create(jid,menu,page=0) {
-    const socket=this.transport.socket;
-    if(!socket)throw Error('WhatsApp belum tersambung.');
-    const size=10,start=page*size,shown=menu.options.slice(start,start+size).map((o,i)=>({label:o.label.split('\n')[0],index:start+i}));
-    if(page>0)shown.push({label:'Halaman sebelumnya',page:page-1});
-    if(start+size<menu.options.length)shown.push({label:'Halaman berikutnya',page:page+1});
-    if(!shown.length)return this.transport.text(jid,menu.question,'poll-empty:'+Date.now());
-    if(shown.length===1)shown.push({label:'Tutup',dismiss:true});
-    const id=generateMessageIDV2(socket.user.id),secret=randomBytes(32),values=shown.map((o,i)=>(i+1)+'. '+Array.from(o.label).slice(0,90).join(''));
-    const key={remoteJid:jid,fromMe:true,id};
-    const creators=[socket.user?.id,socket.user?.lid].filter(Boolean).map(jidNormalizedUser);
-    this.local.authSet('poll:'+id,{key,secret,values,shown,created:Date.now(),used:false,owner:menu.buyer,menu,creators});
-    try {
-      const sent=await this.transport.send(jid,{poll:{name:menu.question,values,selectableCount:1,messageSecret:secret}},id);
-      if(sent?.message)this.local.saveMessage(id,sent.message);
-      return sent;
-    }catch(error){this.local.authSet('poll:'+id,null);throw error;}
-  }
+  async create(jid,menu) { return this.transport.menus.create(jid,menu); }
   async vote(message,content,buyer,socket,onChoose=null) {
     const update=content.pollUpdateMessage,id=update?.pollCreationMessageKey?.id;
     if(!id)return;
@@ -32,9 +15,6 @@ export class NavigationPoll {
     if(record.owner && record.owner!==buyer)return;
     if(record.used) {
       await this.transport.text(buyer,`Pilihan polling ini sudah diproses. Buka ${entry} untuk melihat status terbaru.`,`poll:${message.key.id}:used`);return;
-    }
-    if(record.menu?.route!=='order' && Date.now()-record.created>30*60000) {
-      await this.transport.text(buyer,`Menu polling sudah kedaluwarsa. Buka ${entry} untuk melanjutkan.`,`poll:${message.key.id}:expired`);return;
     }
     const creators=[...new Set([...(record.creators || []),socket.user?.id,socket.user?.lid].filter(Boolean).map(jidNormalizedUser))];
     const voters=[message.key.remoteJid,message.key.remoteJidAlt,buyer].filter(Boolean).map(jidNormalizedUser);

@@ -1,4 +1,5 @@
-import { NavigationPoll } from './poll.js';
+import { InteractiveMenu } from './menu.js';
+import { orderStatus } from './admin/render.js';
 import { orderActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
 import { generateMessageIDV2 } from 'baileys';
@@ -6,7 +7,7 @@ import { renderMessage, splitMessage } from './ui.js';
 import { sendNewsletterImage } from './newsletter-image.js';
 
 export class Transport {
-  constructor(store, api, config) { this.polls=new NavigationPoll(store,this);this.store = store; this.api = api; this.config = config; this.socket = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; }
+  constructor(store, api, config) { this.menus=new InteractiveMenu(store,this);this.store = store; this.api = api; this.config = config; this.socket = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; }
   attach(socket) { this.socket = socket; }
   detach(socket) { if (this.socket === socket) this.socket = null; }
   async send(jid, content, fixedMessageId = null) {
@@ -25,21 +26,26 @@ export class Transport {
   }
   async orderNavigation(jid,text,orderId) {
     const order=await this.api.order(orderId);
-    if(['cancelled','completed','refunded'].includes(order.status))return this.send(jid,{text});
+    if(jid!==this.config.adminJid && ['cancelled','completed','refunded'].includes(order.status))return this.send(jid,{text});
     if(jid!==this.config.adminJid) {
-      if(order.status==='refund_pending' && !order.refund_accepted)return this.polls.create(jid,{buyer:order.buyer,route:'command',orderId:order.id,question:text.replace(/\/setujui[^\n]*/g,'Pilih Setujui refund pada polling.'),options:[{label:'Setujui refund',command:'/setujui'},{label:'Hubungi admin',command:'/chat'}]});
-      return this.send(jid,{text});
+      const options = [
+        ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
+        ...(['awaiting_payment','awaiting_proof','review'].includes(order.status) ? [{label:'Batalkan pesanan',command:'/batal'}] : []),
+        {label:'Pesanan saya',command:'/pesanan'}, {label:'Hubungi admin',command:'/chat'}, {label:'Katalog utama',command:'/menu'},
+      ];
+      return this.menus.create(jid,{buyer:order.buyer,route:'command',orderId:order.id,version:order.version,question:text.replace(/\/setujui[^\n]*/g,'Pilih Setujui refund pada menu.'),options});
     }
+    text=text.replace(/^Status:.*$/gm,'Status: '+orderStatus(order));
     const question=text.split('\n').filter(line=>!/^\s*(Reply|\/(setujui|tolakbukti|batal|selesaikan|selesai|refund|lanjutkan))/.test(line)).join('\n');
-    return this.polls.create(jid,{buyer:this.config.adminJid,route:'order',orderId,status:order.status,question,options:orderActions(order)});
+    return this.menus.create(jid,{buyer:this.config.adminJid,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
   }
   async payment(jid, order, id, menu = null) {
     const { createHash } = await import('node:crypto');
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
     this.store.transaction(()=>{
-    this.store.enqueue(id, jid, { kind: 'qris', total: order.total, caption: renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, pilih Sudah Bayar pada polling lalu kirim foto bukti pembayaran.', '/batal: batalkan pesanan']), context: null });
-      if(menu)this.store.enqueue(`${id}:poll`,jid,{kind:'poll',menu,dependsOn:id});
+    this.store.enqueue(id, jid, { kind: 'qris', total: order.total, caption: renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, pilih Sudah Bayar pada menu lalu kirim foto bukti pembayaran.', '/batal: batalkan pesanan']), context: null });
+      if(menu)this.store.enqueue(`${id}:menu`,jid,{kind:'menu',menu,dependsOn:id});
     });
   }
   async image(jid, buffer, caption, context = null) {
@@ -57,7 +63,7 @@ export class Transport {
       let job;
       while (this.socket && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
         if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 5000;
-        if(job.payload.kind==='poll' && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
+        if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
         let content;
         try {
           content = job.payload.kind === 'qris'
@@ -73,7 +79,7 @@ export class Transport {
               continue;
             }
           }
-          const sent = job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId) : job.payload.kind==='poll' ? await this.polls.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
+          const sent = job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
           if (!sent?.key?.id) throw new Error('No WA message id');
           if(job.payload.kind==='delivery' && sent.key.id!==job.payload.waId)throw new Error('Unexpected delivery message id');
           this.store.saveMessage(sent.key.id, sent.message);

@@ -1,5 +1,3 @@
-import { ButtonTest } from './button-test.js';
-import { NavigationPoll } from './poll.js';
 import { AdminNavigation } from './admin/navigation.js';
 import { BuyerNavigation } from './buyer.js';
 
@@ -7,9 +5,9 @@ export { labels } from './buyer.js';
 
 export class StoreBot {
   constructor(api, transport, config, local, runtime = () => ({ whatsapp: Boolean(transport.socket) }), reportError = () => {}) {
-    this.api = api; this.polls=new NavigationPoll(local,transport); this.transport=transport;
+    this.api = api; this.transport=transport;
     this.config = config;
-    this.buttonTest = new ButtonTest(local, transport, config.adminJid);
+
     this.admin = new AdminNavigation(api, transport, local, runtime, config, reportError);
     this.buyer = new BuyerNavigation(api, transport, config, local);
   }
@@ -30,8 +28,24 @@ export class StoreBot {
     return this.buyer.handle(message);
   }
 
+  async menuChoice(record, index, message) {
+    const m = record.menu, option = m.options[index];
+    if (m.route === 'admin' || m.route === 'order') {
+      if (record.owner !== this.config.adminJid || message.selfChat) return;
+      const owner = await this.api.customer(record.owner);
+      if (m.route === 'order') return this.admin.orderMenu(message, owner, m, index);
+      return this.admin.handle({ ...message, menuOption: option, menuView: m.view, menuToken: m.token, refreshOnly: message.repeated }, owner);
+    }
+    if (m.route === 'command') return this.buyer.handle({ ...message,
+      text: message.repeated ? '/pesanan' : option.command, pollAction: true,
+      menuView: m.view, boundOrderId: m.orderId, boundVersion: m.version,
+    });
+    if (m.route === 'buyer') return this.buyer.handle({ ...message, text: '', menuOption: option, menuView: m.view });
+    return this.transport.text(message.jid, 'Menu lama tidak dikenali. Buka /menu atau /admin kembali.', message.id + ':menu-route');
+  }
+
   async handle(message) {
-    if (await this.buttonTest.handle(message)) return { databaseChecked: false };
+    if (message.buttonReply !== undefined) return this.transport.menus.choose(message, (record, index, click) => this.menuChoice(record, index, click));
     if (message.buyer !== this.config.adminJid || message.selfChat) return this.buyer.handle(message);
     let owner;
     try { owner = await this.api.customer(message.buyer); }

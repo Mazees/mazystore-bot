@@ -1,4 +1,4 @@
-import { buttonReplyId } from './button-test.js';
+import { buttonReplyId } from './menu.js';
 import { NavigationPoll } from './poll.js';
 import makeWASocket, { BufferJSON, DisconnectReason, downloadContentFromMessage, jidNormalizedUser, normalizeMessageContent } from 'baileys';
 import pino from 'pino';
@@ -151,7 +151,8 @@ function connect() {
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     if (!['notify','append'].includes(type) || status.stopping) return;
     for (const message of messages) {
-      if(type==='append' && !normalizeMessageContent(message.message)?.pollUpdateMessage)continue;
+      const content = normalizeMessageContent(message.message);
+      if (type === 'append' && !content?.pollUpdateMessage && buttonReplyId(content || {}) === undefined) continue;
       // Do not let a media burst consume all hosting RAM. Overflow stays unprocessed; buyer can resend.
       if (queued >= 100) { logger.warn('Antrean masuk penuh.'); break; }
       queued++;
