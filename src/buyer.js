@@ -42,7 +42,7 @@ export class BuyerNavigation {
     };
     const options = async (title, sections, state, entries) => {
       await save({ ...state, options: entries });
-      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},selfChat:message.selfChat,options:entries,question:renderMessage(title,[...sections,'Pilih melalui tombol Menu.'])});
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},selfChat:message.selfChat,options:entries,question:renderMessage(title,[...sections,entries.some(option=>option.button) ? 'Pilih tombol Katalog, Pesanan saya, atau Hubungi admin.' : 'Pilih melalui tombol Menu.'])});
     };
     const menu = async () => {
       const { categories, variants } = await api.catalog();
@@ -50,9 +50,10 @@ export class BuyerNavigation {
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
         const ready = rows.filter(v => available(v)>0);
         const prices = ready.length > 2 ? `Mulai ${money(Math.min(...ready.map(v => v.price)))}` : ready.map(v => `${v.name} · ${money(v.price)}${v.delivery_mode === 'auto' ? ` · ${availability(v)}` : ''}`).join('\n');
-        return { type: 'category', id: cat.id, label: `${cat.name}\n${prices || 'Belum tersedia'}` };
+        return { type: 'category', id: cat.id, button: 'Katalog', label: `${cat.name}\n${prices || 'Belum tersedia'}` };
       });
-      entries.push({ type: 'order', label: 'Pesanan saya' }, { type: 'help', label: 'Hubungi admin' });
+      if (!entries.length) entries.push({type:'home',label:'Belum ada produk',button:'Katalog'});
+      entries.push({ type: 'order', label: 'Pesanan saya', button: 'Pesanan saya' }, { type: 'help', label: 'Hubungi admin', button: 'Hubungi admin' });
       return options('MAZY STORE · MENU', ['*KATALOG PRODUK DIGITAL & AI*'], { stage: 'menu' }, entries);
     };
     const variants = async (categoryId) => {

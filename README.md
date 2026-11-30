@@ -243,7 +243,7 @@ Migrasi `0007_inventory.sql` menambah stok, alokasi, mode snapshot order, dan ca
 
 ## Navigasi interaktif
 
-Menu buyer dan admin memakai tombol **Menu** yang membuka daftar pilihan. Banner memakai `assets/menu-banner.png` dengan proporsi asli; hasil upload dipakai bersama selama 15 menit. Pilihan dan deskripsi berada di daftar, tanpa mengulang angka di badan pesan. Kartu tetap berada di chat dan bisa dibuka lagi.
+Menu buyer dan admin memakai tombol **Menu** yang membuka daftar pilihan. Banner memakai `assets/menu-banner.png` dengan proporsi asli; hasil upload dipakai bersama selama 15 menit. Pilihan dan deskripsi berada di daftar, tanpa mengulang angka di badan pesan. Kartu tetap berada di chat dan bisa dibuka lagi. Beranda buyer memisahkan tombol **Katalog**, **Pesanan saya**, dan **Hubungi admin**; daftar Katalog hanya berisi produk.
 
 Pembayaran mengirim dua pesan: gambar QRIS beserta rincian, kemudian kartu Menu. Pilih **Sudah Bayar** untuk melanjutkan ke pengiriman foto bukti. Input jumlah, harga, nama, alasan, deskripsi, dan stok tetap melalui teks atau dokumen pada formulir yang sesuai. `/menu` dan `/admin` menjadi pintu masuk; angka teks tidak memilih navigasi.
 

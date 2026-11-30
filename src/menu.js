@@ -56,18 +56,24 @@ export class InteractiveMenu {
     const header = await this.header(socket);
     const token = randomBytes(16).toString('hex');
     const id = generateMessageIDV2(socket.user?.id);
-    const sections = [];
-    for (let start = 0; start < menu.options.length; start += 10) {
-      sections.push({ title: start ? 'Pilihan lanjutan ' + (start / 10 + 1) : 'Pilihan', rows: menu.options.slice(start, start + 10).map((option, offset) => {
-        const [first, ...details] = option.label.split('\n');
-        const full = plain(first);
-        const description = plain((Array.from(full).length > 24 ? full + ' · ' : '') + details.join(' · '));
-        return { id: 'menu:' + token + ':' + (start + offset), title: take(full, 24), ...(description ? { description: take(description, 72) } : {}) };
-      }) });
+    const groups = new Map();
+    menu.options.forEach((option, index) => {
+      const title = option.button || 'Menu';
+      if (!groups.has(title)) groups.set(title, []);
+      const [first, ...details] = option.label.split('\n');
+      const full = plain(first);
+      const description = plain((Array.from(full).length > 24 ? full + ' · ' : '') + details.join(' · '));
+      groups.get(title).push({ id: 'menu:' + token + ':' + index, title: take(full, 24), ...(description ? { description: take(description, 72) } : {}) });
+    });
+    const buttons = [];
+    for (const [title, rows] of groups) {
+      const sections = [];
+      for (let start = 0; start < rows.length; start += 10) sections.push({ title: start ? 'Pilihan lanjutan ' + (start / 10 + 1) : 'Pilihan', rows: rows.slice(start, start + 10) });
+      buttons.push({ name: '', buttonParamsJson: '' }, { name: 'single_select', buttonParamsJson: JSON.stringify({ title, sections, icon: 'DEFAULT' }) });
     }
     const message = generateWAMessageFromContent(jid, {
-      interactiveMessage: { header, body: { text: menu.question }, footer: { text: 'Pilih melalui tombol Menu' }, nativeFlowMessage: {
-        buttons: [{ name: '', buttonParamsJson: '' }, { name: 'single_select', buttonParamsJson: JSON.stringify({ title: 'Menu', sections, icon: 'DEFAULT' }) }], messageParamsJson: '{}',
+      interactiveMessage: { header, body: { text: menu.question }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
+        buttons, messageParamsJson: '{}',
       } },
     }, { userJid: socket.user?.id, messageId: id });
     const { question, ...reference } = menu;
