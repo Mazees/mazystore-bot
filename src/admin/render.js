@@ -11,8 +11,8 @@ export function date(value) {
   const parsed = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
   return Number.isNaN(parsed.getTime()) ? 'Tidak diketahui' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(parsed);
 }
-export function screen(path, body, { notice = '', options = [], input = false, root = false } = {}) {
-  return renderMessage('MAZY STORE · ADMIN', [root ? '' : `*${path}*`, notice, body, input ? 'Ketik isian; gunakan menu untuk Kembali atau Beranda.' : options.length ? 'Pilih satu opsi pada menu.' : 'Ketik /admin untuk beranda.']);
+export function screen(path, body, { notice = '', input = false, root = false } = {}) {
+  return renderMessage('MAZY STORE · ADMIN', [root ? '' : `*${path}*`, notice, body, input ? 'Ketik isian; gunakan menu untuk Kembali atau Beranda.' : '']);
 }
 export function orderDetails(o) {
   return `${o.id}\nBuyer: ${phone(o.buyer)}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nDibuat: ${date(o.created_at)}\nPenyerahan: ${o.delivery_mode === 'auto' ? 'Otomatis' : 'Manual'}\nStatus: ${orderStatus(o)}\n${o.cancel_requested ? 'Ada permintaan pembatalan.\n' : ''}${o.status === 'review' ? `Bukti: ${o.proof_relay === 'sent' ? 'sudah diteruskan ke WA admin' : 'penerusan belum terkonfirmasi'}.\nCari gambar pada notifikasi nomor order ini.\n` : ''}`;

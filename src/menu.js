@@ -49,11 +49,13 @@ export class InteractiveMenu {
     try { return await pending.promise; }
     finally { if (this.uploading === pending) this.uploading = null; }
   }
-  async create(jid, menu) {
+  async create(jid, menu, image = null) {
     const socket = this.transport.socket;
     if (!socket) throw new Error('WhatsApp belum tersambung.');
     if (!menu.options?.length) return this.transport.send(jid, { text: menu.question });
-    const header = await this.header(socket);
+    const header = image
+      ? {hasMediaAttachment:true,...await prepareWAMessageMedia({image},{upload:socket.waUploadToServer})}
+      : await this.header(socket);
     const token = randomBytes(16).toString('hex');
     const id = generateMessageIDV2(socket.user?.id);
     const groups = new Map();
@@ -71,12 +73,22 @@ export class InteractiveMenu {
       for (let start = 0; start < rows.length; start += 10) sections.push({ title: start ? 'Pilihan lanjutan ' + (start / 10 + 1) : 'Pilihan', rows: rows.slice(start, start + 10) });
       buttons.push({ name: '', buttonParamsJson: '' }, { name: 'single_select', buttonParamsJson: JSON.stringify({ title, sections, icon: 'DEFAULT' }) });
     }
-    const description = menu.options.map(option => {
-      const [title, ...details] = option.label.split('\n');
-      const heading = '*' + title.replace(/[*`\x00-\x1f]/g, '').trim() + '*';
-      return details.length
-        ? ['┌  ' + heading, ...details.map((line, index) => (index === details.length - 1 ? '└  ' : '│  ') + line)].join('\n')
-        : '• ' + heading;
+    const descriptions = new Map();
+    menu.options.forEach(option => {
+      const group = option.button || (menu.route === 'order' || menu.view?.screen === 'order' ? 'MENU TINDAKAN' : 'PILIHAN MENU');
+      if (!descriptions.has(group)) descriptions.set(group, []);
+      descriptions.get(group).push(option);
+    });
+    const description = [...descriptions].map(([group, options]) => {
+      const rows = options.map((option, index) => {
+        const [title, ...details] = option.label.split('\n');
+        const heading = '*' + title.replace(/[*`\x00-\x1f]/g, '').trim() + '*';
+        return details.length
+          ? ['┌  ' + heading, ...details.map((line, i) => (i === details.length - 1 ? '└  ' : '│  ') + line)].join('\n')
+          : (index === options.length - 1 ? '└  ' : '├  ') + heading;
+      }).join('\n\n');
+      if (options.length === 1 && plain(options[0].label).toLowerCase() === plain(group).toLowerCase()) return rows;
+      return '*' + group.toUpperCase() + '*\n────────────────────\n' + rows;
     }).join('\n\n');
     const message = generateWAMessageFromContent(jid, {
       interactiveMessage: { header, body: { text: menu.question + '\n\n────────────────────\n\n' + description }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
@@ -94,7 +106,12 @@ export class InteractiveMenu {
       { tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] },
       { tag: 'quality_control', attrs: { decision_id: randomBytes(20).toString('hex'), source_type: 'third_party' }, content: [{ tag: 'decision_source', attrs: { value: 'df' } }] },
     ] }] });
-    return message;
+    return {...message, menuToken:token};
+  }
+  updateOrder(message, order) {
+    if (!message.menuToken) return;
+    const key = 'menu:' + message.menuToken, record = this.local.authGet(key);
+    if (record?.menu.orderId === order.id) this.local.authSet(key, {...record,menu:{...record.menu,status:order.status,version:order.version}});
   }
   async choose(message, onChoose) {
     const match = message.buttonReply?.match(/^menu:([a-f0-9]{32}):(0|[1-9]\d*)$/);

@@ -42,7 +42,7 @@ export class BuyerNavigation {
     };
     const options = async (title, sections, state, entries) => {
       await save({ ...state, options: entries });
-      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},selfChat:message.selfChat,options:entries,question:renderMessage(title,[...sections,entries.some(option=>option.button) ? 'Pilih tombol Katalog, Pesanan saya, atau Hubungi admin.' : 'Pilih melalui tombol Menu.'])});
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},selfChat:message.selfChat,options:entries,question:renderMessage(title,sections)});
     };
     const menu = async () => {
       const { categories, variants } = await api.catalog();
@@ -115,10 +115,11 @@ export class BuyerNavigation {
       if (c.order?.status === 'awaiting_proof' || c.order?.status === 'review' && (c.order.proof_relay !== 'sent' || c.order.cancel_requested)) {
         const buffer = await message.image();
         if (c.order.status === 'awaiting_proof') await action('submit_proof');
-        let caption = renderMessage('BUKTI PEMBAYARAN', [`ID: ${c.order.id}\nBuyer: ${c.buyer.split('@')[0]}\nProduk: ${c.order.product}\nVarian: ${c.order.variant}\nJumlah: ${c.order.quantity}\nTotal: ${money(c.order.total)}`, 'Pilih tindakan pada menu pesanan.']);
-        if (caption.length > 1000) caption = renderMessage('BUKTI PEMBAYARAN', [`ID: ${c.order.id}\nBuyer: ${c.buyer.split('@')[0]}\nTotal: ${money(c.order.total)}`, 'Pilih tindakan pada menu pesanan.']);
-        await this.transport.image(this.config.adminJid, buffer, caption, context);
-        await action('proof_sent');
+        let caption = renderMessage('BUKTI PEMBAYARAN', [`ID: ${c.order.id}\nBuyer: ${c.buyer.split('@')[0]}\nProduk: ${c.order.product}\nVarian: ${c.order.variant}\nJumlah: ${c.order.quantity}\nTotal: ${money(c.order.total)}`]);
+        if (caption.length > 1000) caption = renderMessage('BUKTI PEMBAYARAN', [`ID: ${c.order.id}\nBuyer: ${c.buyer.split('@')[0]}\nTotal: ${money(c.order.total)}`]);
+        const sent = await this.transport.image(this.config.adminJid, buffer, caption, context);
+        const updated = await action('proof_sent');
+        this.menus.updateOrder(sent, updated);
         return info('Bukti berhasil diteruskan. Menunggu verifikasi pembayaran oleh admin.\n/batal - Batalkan pesanan langsung');
       }
       if (c.order?.status === 'review') return info('Bukti sudah diteruskan dan menunggu verifikasi.\n/batal - Batalkan pesanan langsung\n/chat - Hubungi admin');

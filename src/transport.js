@@ -50,10 +50,12 @@ export class Transport {
   }
   async image(jid, buffer, caption, context = null) {
     if (!this.socket) throw new Error('WhatsApp belum tersambung.');
-    const result = await this.send(jid, { image: buffer, caption });
+    const order = context?.orderId && jid === this.config.adminJid ? await this.api.order(context.orderId) : null;
+    const result = order
+      ? await this.menus.create(jid,{buyer:this.config.adminJid,route:'order',orderId:order.id,status:order.status,version:order.version,question:caption,options:orderActions(order)},buffer)
+      : await this.send(jid, {image:buffer,caption});
     if (!result?.key?.id) throw new Error('Pengiriman gambar belum terkonfirmasi.');
-    if (context) this.store.enqueue(`ref:${result.key.id}`, jid, { context }, 'mapping', result.key.id);
-    if(context?.orderId && jid===this.config.adminJid)this.store.enqueue(`proof-notice:${result.key.id}`,jid,{kind:'order_notice',text:'BUKTI PEMBAYARAN\n'+caption,context});
+    if (context) this.store.enqueue('ref:' + result.key.id, jid, {context}, 'mapping', result.key.id);
     return result;
   }
   async drain() {
