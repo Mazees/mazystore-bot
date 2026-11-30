@@ -82,7 +82,7 @@ async function processMessage(m, sock) {
     await transport.text(jid, 'Pesan terlalu panjang. Maksimal 6000 karakter.', `${seenId}:length`);
     return;
   }
-  const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId || content.imageMessage?.contextInfo?.stanzaId || content.interactiveResponseMessage?.contextInfo?.stanzaId || content.buttonsResponseMessage?.contextInfo?.stanzaId || content.templateButtonReplyMessage?.contextInfo?.stanzaId;
+  const quotedId = content.extendedTextMessage?.contextInfo?.stanzaId || content.imageMessage?.contextInfo?.stanzaId || content.interactiveResponseMessage?.contextInfo?.stanzaId || content.buttonsResponseMessage?.contextInfo?.stanzaId || content.templateButtonReplyMessage?.contextInfo?.stanzaId || content.listResponseMessage?.contextInfo?.stanzaId;
   try {
     const result = await bot.handle({ jid, buyer, selfChat, id: m.key.id, text, image, document, quotedId, buttonReply: buttonReplyId(content) });
     if (result?.databaseChecked !== false) status.database = true;
