@@ -91,7 +91,7 @@ export class InteractiveMenu {
       return '*' + group.toUpperCase() + '*\n────────────────────\n' + rows;
     }).join('\n\n');
     const message = generateWAMessageFromContent(jid, {
-      interactiveMessage: { header, body: { text: menu.question + '\n\n────────────────────\n\n' + description }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
+      interactiveMessage: { header, body: { text: menu.question.trimEnd() + '\n\n' + description }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
         buttons, messageParamsJson: '{}',
       } },
     }, { userJid: socket.user?.id, messageId: id });
