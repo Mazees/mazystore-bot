@@ -222,7 +222,7 @@ export class AdminNavigation {
       path += ' › Broadcast';
       const counts = this.local.broadcastSummary();
       const customers = (await this.recipients()).length;
-      body = `*PELANGGAN BOT*\nTotal pelanggan: *${customers}*\n\nBroadcast teks atau gambar ke pelanggan yang pernah chat bot. Nomor admin dan bot dikecualikan.\n\nAntrean saat ini: ${counts.pending}`;
+      body = `*PELANGGAN BOT*\nTotal pelanggan: *${customers}*\n\nAntrean saat ini: ${counts.pending}`;
       choices([{ type: 'newBroadcast', label: 'Tulis broadcast' }, { type: 'refresh', label: 'Perbarui status' }, ...(counts.pending ? [{ type: 'cancelBroadcast', label: 'Hentikan sisa antrean broadcast' }] : [])]);
     } else if (s.screen === 'broadcastInput') {
       path += ' › Broadcast › Tulis pesan';
