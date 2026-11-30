@@ -60,7 +60,7 @@ export async function storeRequest(db, pathName, method, body) {
   }
   if (resource === 'catalog' && method === 'GET') {
     const [categories, variants] = await db.batch([
-      db.prepare('SELECT * FROM categories WHERE deleted=0 ORDER BY id'),
+      db.prepare('SELECT * FROM categories WHERE deleted=0 ORDER BY name COLLATE NOCASE, id'),
       db.prepare(`SELECT v.*,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='available') AS stock_available,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='reserved') AS stock_reserved,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='sold') AS stock_sold FROM variants v JOIN categories c ON c.id=v.category_id WHERE c.deleted=0 AND v.archived=0 ORDER BY v.category_id,v.id`),
     ]);
     return { categories: categories.results, variants: variants.results };
