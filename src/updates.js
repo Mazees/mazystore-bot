@@ -2,7 +2,7 @@ import { registerAdminCommands } from './commands.js';
 import { Readable } from 'node:stream';
 import { identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
-const entries={'Katalog':'/menu','Stok':'/stok','Pesanan saya':'/pesanan','Hubungi admin':'/chat'};
+const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat'};
 export class TelegramUpdates {
   constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});}
   async handle(update) {

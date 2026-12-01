@@ -31,7 +31,7 @@ export class StoreBot {
       if(message.buyer!==this.config.adminId)return this.transport.text(message.jid,'Menu ini hanya untuk admin.',message.id+':forbidden');
       owner.session.mode='admin';return this.admin.handle(message,owner);
     }
-    const buyerEntry=['/start','/menu','/stok','/pesanan','/chat'].includes(command);
+    const buyerEntry=['/start','/menu','/pesanan','/chat'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
     return this.buyer.handle({...message,customer:owner});
   }

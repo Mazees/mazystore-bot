@@ -3,7 +3,6 @@ import { telegramId } from './telegram.js';
 export const buyerCommands = [
   {command:'start',description:'Buka beranda Mazy Store'},
   {command:'menu',description:'Lihat katalog produk'},
-  {command:'stok',description:'Lihat ketersediaan stok'},
   {command:'pesanan',description:'Lihat pesanan aktif'},
   {command:'chat',description:'Hubungi admin'},
   {command:'done',description:'Lanjutkan pengiriman bukti pembayaran'},

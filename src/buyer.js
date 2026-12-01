@@ -110,10 +110,6 @@ export class BuyerNavigation {
       if (c.order?.id !== message.boundOrderId) return info('Kartu ini milik pesanan ' + message.boundOrderId + '. Pesanan sudah berubah; gunakan /pesanan untuk melihat status terbaru.');
       if (message.boundVersion !== undefined && c.order.version !== message.boundVersion) return active();
     }
-    if(command==='/stok' || message.refreshMenu && message.menuView?.stage==='stock') {
-      const catalog=await api.catalog();
-      return options('MAZY STORE | STOK',[],{stage:'stock'},catalog.variants.map(v=>({type:'variant',id:v.id,inStock:available(v)>0,label:(catalog.categories.find(c=>c.id===v.category_id)?.name || '')+' - '+v.name+'\nStatus: '+(available(v)>0?'Ready':'Kosong')+(v.delivery_mode==='auto'?'\nStok: '+available(v):'')})).concat([{type:'home',label:'Kembali ke katalog'}]));
-    }
     if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
     if (command === '/menu' || command === '/start') return menu();
     if (command === '/pesanan') return active();
