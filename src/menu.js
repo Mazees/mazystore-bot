@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 const mutates = option => ['quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
-const style = o => /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
+const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger') : /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 
 export class InteractiveMenu {
   constructor(local, transport) {this.local=local;this.transport=transport;}

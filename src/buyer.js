@@ -5,6 +5,7 @@ import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
 
 export const labels = statusLabels;
+const markUnavailable = (variant,label) => available(variant)>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
 const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
 
 export class BuyerNavigation {
@@ -49,8 +50,9 @@ export class BuyerNavigation {
       const { categories, variants } = await api.catalog();
       const entries = categories.map(cat => {
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
-        const prices = rows.map(v => `${v.name} · *${money(v.price)}*${v.delivery_mode === 'auto' ? ` · ${availability(v)}` : !v.ready ? ' · Kosong' : ''}`).join('\n');
-        return { type: 'category', id: cat.id, button: 'Katalog', label: `${cat.name}\n${prices || 'Belum tersedia'}` };
+        const prices = rows.map(v => markUnavailable(v,`${v.name} · *${money(v.price)}*`)).join('\n');
+        const inStock=rows.some(v=>available(v)>0);
+        return { type: 'category', id: cat.id, button: 'Katalog', inStock, label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
       });
       if (!entries.length) entries.push({type:'home',label:'Belum ada produk',button:'Katalog'});
 
@@ -61,7 +63,7 @@ export class BuyerNavigation {
       const cat = catalog.categories.find(row => row.id === categoryId);
       if (!cat) return menu();
       const rows = catalog.variants.filter(v => v.category_id === categoryId && !v.archived);
-      const entries = rows.map(v => ({ type: 'variant', id: v.id, label: `${v.name}\n${money(v.price)} · ${availability(v)}` }));
+      const entries = rows.map(v => ({ type: 'variant', id: v.id, inStock:available(v)>0, label: markUnavailable(v,`${v.name}\n${money(v.price)}${v.delivery_mode==='auto'?' · Stok: '+available(v):available(v)>0?' · Ready':''}`) }));
       entries.push({ type: 'home', label: 'Kembali ke katalog' }, { type: 'help', label: 'Hubungi admin' });
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries);
     };
@@ -110,7 +112,7 @@ export class BuyerNavigation {
     if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
     if(command==='/stok') {
       const catalog=await api.catalog();
-      return options('MAZY STORE | STOK',[],{stage:'stock'},catalog.variants.map(v=>({type:'variant',id:v.id,label:(catalog.categories.find(c=>c.id===v.category_id)?.name || '')+' - '+v.name+'\n'+availability(v)})).concat([{type:'home',label:'Kembali ke katalog'}]));
+      return options('MAZY STORE | STOK',[],{stage:'stock'},catalog.variants.map(v=>({type:'variant',id:v.id,inStock:available(v)>0,label:markUnavailable(v,(catalog.categories.find(c=>c.id===v.category_id)?.name || '')+' - '+v.name+'\n'+(available(v)>0?availability(v):v.delivery_mode==='auto'?'Stok: 0':money(v.price)))})).concat([{type:'home',label:'Kembali ke katalog'}]));
     }
     if (command === '/menu' || command === '/start') return menu();
     if (command === '/pesanan') return active();
