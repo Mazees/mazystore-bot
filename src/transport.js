@@ -1,33 +1,68 @@
+import { createHash } from 'node:crypto';
 import { InteractiveMenu } from './menu.js';
 import { orderStatus } from './admin/render.js';
 import { orderActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
-import { generateMessageIDV2 } from 'baileys';
+import { telegramId, format, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
-import { sendNewsletterImage } from './newsletter-image.js';
+
 
 export class Transport {
-  constructor(store, api, config) { this.menus=new InteractiveMenu(store,this);this.store = store; this.api = api; this.config = config; this.socket = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; }
-  attach(socket) { this.socket = socket; }
-  detach(socket) { if (this.socket === socket) this.socket = null; }
-  async send(jid, content, fixedMessageId = null) {
-    const socket = this.socket;
-    if (!socket) throw new Error('WhatsApp belum tersambung.');
-    const messageId = fixedMessageId || generateMessageIDV2(socket.user?.id);
-    this.store.markOutgoing(messageId);
-    if (jid.endsWith('@newsletter') && Buffer.isBuffer(content.image)) return sendNewsletterImage(socket, jid, content, messageId);
-    return socket.sendMessage(jid, content, { messageId });
+  constructor(store, api, config) { this.menus=new InteractiveMenu(store,this);this.store = store; this.api = api; this.config = config; this.client = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; this.blockedUntil=0; }
+  attach(client) {this.client=client;}
+  async send(jid, content) {
+    if(!this.client)throw new Error('Telegram belum tersambung.');
+    const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
+    if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
+    let text=content.text || content.caption || '';
+    const link=!content.plain && !content.markup && text.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0];
+    if(link){content={...content,markup:{inline_keyboard:[[{text:/CLAIM/.test(text)?'CLAIM':'Buka chat',url:link,style:'primary'}]]}};text=text.replace(link,'').trim();}
+    const parse_mode=content.plain?undefined:'HTML';
+    const assetVersion=Buffer.isBuffer(content.image)?':'+createHash('sha256').update(content.image).digest('hex'):'';
+    const cache=content.assetKey?'telegram:file:'+this.client.me.id+':'+content.assetKey+assetVersion:null;
+    let photo=cache&&this.store.authGet(cache) || content.image;
+    const base={chat_id,parse_mode,reply_markup:content.markup || undefined};
+    let sent,kind=photo?'photo':'text';
+    if(content.edit?.kind==='photo' && text.length>1024) {
+      try {await this.client.call('editMessageCaption',{chat_id,message_id:Number(content.edit.id),caption:'Rincian tersedia pada pesan berikut.',reply_markup:{inline_keyboard:[]}});photo=null;}
+      catch(error){if(error.notModified)photo=null;else if(!error.editUnavailable)throw error;}
+    }
+
+    if(content.edit && text.length<=1024 && content.edit.kind==='photo') {
+      try {sent=await this.client.call('editMessageCaption',{...base,message_id:Number(content.edit.id),caption:format(text)});kind='photo';}
+      catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};if(!error.editUnavailable)throw error;}
+    } else if(content.edit?.kind==='text' && text.length<=4000) {
+      try {sent=await this.client.call('editMessageText',{...base,message_id:Number(content.edit.id),text:content.plain?text:format(text)});kind='text';}
+      catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'text'};if(!error.editUnavailable)throw error;}
+    }
+    if(!sent){
+      if(photo){
+        const result=await this.client.call('sendPhoto',{...base,photo,caption:text.length<=1024?(content.plain?text:format(text)):undefined,reply_markup:text.length<=1024?base.reply_markup:undefined});
+        const fileId=result.photo?.at(-1)?.file_id;
+        if(cache&&fileId)this.store.authSet(cache,fileId);
+        sent=result;
+      }
+      if(!photo || text.length>1024){
+        const chunks=splitMessage(text,4000);
+        for(let i=0;i<chunks.length;i++)sent=await this.client.call('sendMessage',{...base,text:content.plain?chunks[i]:format(chunks[i]),reply_markup:i===chunks.length-1?base.reply_markup:undefined});
+        kind='text';
+      }
+    }
+    return{id:String(sent.message_id),kind,fileId:sent.photo?.at(-1)?.file_id || (kind==='photo'?content.edit?.fileId:undefined),message:sent};
   }
+  async keyboard(jid) {return this.client.call('sendMessage',{chat_id:telegramId(jid),text:'MAZY STORE\nPilih menu di bawah.',reply_markup:mainKeyboard});}
   async text(jid, text, id, context = null) {
-    if(context?.orderId && (jid===this.config.adminJid && context.kind!=='menu' || context.role==='admin')) {
+    if(!jid.startsWith('tg:'))return;
+    if(context?.orderId && (jid===this.config.adminId && context.kind!=='menu' || context.role==='admin')) {
       this.store.enqueue(id,jid,{kind:'order_notice',text,context});return;
     }
     splitMessage(text).forEach((part, index) => this.store.enqueue(`${id}:part${index}`, jid, { kind: 'text', text: part, context }));
   }
-  async orderNavigation(jid,text,orderId) {
+  async orderNavigation(jid,text,orderId,audience) {
+    const admin=audience==='admin' || !audience && jid===this.config.adminId;
     const order=await this.api.order(orderId);
-    if(jid!==this.config.adminJid && ['cancelled','completed','refunded'].includes(order.status))return this.send(jid,{text});
-    if(jid!==this.config.adminJid) {
+    if(!admin && ['cancelled','completed','refunded'].includes(order.status))return this.send(jid,{text});
+    if(!admin) {
       const options = [
         ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
         ...(['awaiting_payment','awaiting_proof','review'].includes(order.status) ? [{label:'Batalkan pesanan',command:'/batal'}] : []),
@@ -37,10 +72,9 @@ export class Transport {
     }
     text=text.replace(/^Status:.*$/gm,'Status: '+orderStatus(order));
     const question=text.split('\n').filter(line=>!/^\s*(Reply|\/(setujui|tolakbukti|batal|selesaikan|selesai|refund|lanjutkan))/.test(line)).join('\n');
-    return this.menus.create(jid,{buyer:this.config.adminJid,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
+    return this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
   }
   async payment(jid, order, id, menu = null) {
-    const { createHash } = await import('node:crypto');
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
     this.store.transaction(()=>{
@@ -49,21 +83,21 @@ export class Transport {
     });
   }
   async image(jid, buffer, caption, context = null) {
-    if (!this.socket) throw new Error('WhatsApp belum tersambung.');
-    const order = context?.orderId && jid === this.config.adminJid ? await this.api.order(context.orderId) : null;
+    if (!this.client) throw new Error('Telegram belum tersambung.');
+    const order = context?.orderId && jid === this.config.adminId ? await this.api.order(context.orderId) : null;
     const result = order
-      ? await this.menus.create(jid,{buyer:this.config.adminJid,route:'order',orderId:order.id,status:order.status,version:order.version,question:caption,options:orderActions(order)},buffer)
+      ? await this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId:order.id,status:order.status,version:order.version,question:caption,options:orderActions(order)},buffer)
       : await this.send(jid, {image:buffer,caption});
-    if (!result?.key?.id) throw new Error('Pengiriman gambar belum terkonfirmasi.');
-    if (context) this.store.enqueue('ref:' + result.key.id, jid, {context}, 'mapping', result.key.id);
+    if (!result?.id) throw new Error('Pengiriman gambar belum terkonfirmasi.');
+    if (context) this.store.enqueue('ref:' + result.id, jid, {context}, 'mapping', result.id);
     return result;
   }
   async drain() {
-    if (this.draining || !this.socket) return;
+    if (this.draining || !this.client || Date.now()<this.blockedUntil) return;
     this.draining = true;
     try {
       let job;
-      while (this.socket && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
+      while (this.client && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
         if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 5000;
         if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
         let content;
@@ -71,10 +105,10 @@ export class Transport {
           if (job.payload.kind === 'broadcast_image') {
             const image = this.store.authGet(job.payload.mediaKey);
             if (!image) throw new Error('Gambar broadcast tidak tersedia.');
-            content = {image:Buffer.from(image,'base64'),caption:job.payload.text};
+            content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey};
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
-            : { text: job.payload.text };
+            : { text: job.payload.text,plain:job.payload.kind==='delivery' };
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {
@@ -85,18 +119,22 @@ export class Transport {
               continue;
             }
           }
-          const sent = job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
-          if (!sent?.key?.id) throw new Error('No WA message id');
-          if(job.payload.kind==='delivery' && sent.key.id!==job.payload.waId)throw new Error('Unexpected delivery message id');
-          this.store.saveMessage(sent.key.id, sent.message);
-          this.store.setStatus(job.id, job.payload.context ? 'mapping' : 'sent', sent.key.id);
+          const sent = job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
+          if (!sent?.id) throw new Error('No Telegram message id');
+
+          this.store.setStatus(job.id, job.payload.context ? 'mapping' : 'sent', sent.id);
           if(job.payload.kind==='delivery')await this.api.delivery(job.payload.orderId,{mode:'sent',waId:job.payload.waId});
-        } catch {
-          this.store.setStatus(job.id, 'uncertain');
+        } catch(error) {
+          if(error.retryAfter){
+            this.blockedUntil=Date.now()+error.retryAfter;
+            if(job.payload.kind==='delivery')await this.api.delivery(job.payload.orderId,{mode:'defer',waId:job.payload.waId});
+            this.store.setStatus(job.id,job.status);break;
+          }
+          this.store.setStatus(job.id,error.blocked?'blocked':'uncertain');
           if(job.payload.kind==='delivery') {
             try {await this.api.delivery(job.payload.orderId,{mode:'uncertain',waId:job.payload.waId});}catch { /* D1 retains sending until the next inspection. */ }
           }
-          break;
+          if(!error.blocked)break;
         }
       }
     } finally { this.draining = false; }

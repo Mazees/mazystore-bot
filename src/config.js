@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { validateQris } from './qris.js';
 
 export function loadConfig(env = process.env) {
-  const required = ['ADMIN_NUMBER', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_DATABASE_ID', 'CLOUDFLARE_API_TOKEN', 'DATA_KEY'];
+  const required = ['TELEGRAM_BOT_TOKEN','ADMIN_TELEGRAM_ID','ADMIN_TELEGRAM_USERNAME', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_DATABASE_ID', 'CLOUDFLARE_API_TOKEN', 'DATA_KEY'];
   for (const key of required) if (!env[key] || env[key].startsWith('replace-')) throw new Error(`Isi ${key} di .env terlebih dahulu.`);
-  if (!/^[1-9]\d{7,14}$/.test(env.ADMIN_NUMBER)) throw new Error('ADMIN_NUMBER harus format 628..., tanpa + atau spasi.');
+  if (!/^\d+:[A-Za-z0-9_-]+$/.test(env.TELEGRAM_BOT_TOKEN)) throw new Error('TELEGRAM_BOT_TOKEN tidak valid. Ambil token dari BotFather.');
+  if (!/^[1-9]\d{0,15}$/.test(env.ADMIN_TELEGRAM_ID)) throw new Error('ADMIN_TELEGRAM_ID harus ID numerik akun admin.');
+  if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(env.ADMIN_TELEGRAM_USERNAME)) throw new Error('ADMIN_TELEGRAM_USERNAME tanpa @ atau link.');
   if (!/^[a-f\d]{64}$/i.test(env.DATA_KEY)) throw new Error('DATA_KEY harus 64 karakter hex.');
-  if (env.PAIRING_NUMBER && !/^[1-9]\d{7,14}$/.test(env.PAIRING_NUMBER)) throw new Error('PAIRING_NUMBER harus format internasional tanpa + atau spasi.');
   if (!/^[a-f\d]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID)) throw new Error('CLOUDFLARE_ACCOUNT_ID harus 32 karakter hex.');
   if (!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(env.CLOUDFLARE_DATABASE_ID)) throw new Error('CLOUDFLARE_DATABASE_ID harus UUID D1.');
   if (/\s/.test(env.CLOUDFLARE_API_TOKEN)) throw new Error('CLOUDFLARE_API_TOKEN tidak boleh berisi spasi.');
@@ -18,5 +19,5 @@ export function loadConfig(env = process.env) {
   const qris = (env.QRIS_PAYLOAD || (env.QRIS_PAYLOAD_FILE ? readFileSync(resolve(env.QRIS_PAYLOAD_FILE), 'utf8') : '')).trim();
   if (!qris) throw new Error('Isi QRIS_PAYLOAD atau QRIS_PAYLOAD_FILE di .env.');
   const { merchant } = validateQris(qris, env.EXPECTED_MERCHANT || 'MZ STORE');
-  return { adminNumber: env.ADMIN_NUMBER, adminJid: `${env.ADMIN_NUMBER}@s.whatsapp.net`, accountId: env.CLOUDFLARE_ACCOUNT_ID, databaseId: env.CLOUDFLARE_DATABASE_ID, apiToken: env.CLOUDFLARE_API_TOKEN, dataKey: env.DATA_KEY, dataDir: resolve(env.DATA_DIR || 'data'), qris, merchant, maxQuantity, maxImageBytes, pairingNumber: env.PAIRING_NUMBER || '', logLevel: env.LOG_LEVEL || 'info' };
+  return {botToken:env.TELEGRAM_BOT_TOKEN,adminId:'tg:'+env.ADMIN_TELEGRAM_ID,adminUsername:env.ADMIN_TELEGRAM_USERNAME,accountId:env.CLOUDFLARE_ACCOUNT_ID,databaseId:env.CLOUDFLARE_DATABASE_ID,apiToken:env.CLOUDFLARE_API_TOKEN,dataKey:env.DATA_KEY,dataDir:resolve(env.TELEGRAM_DATA_DIR || 'data/telegram'),qris,merchant,maxQuantity,maxImageBytes,logLevel:env.LOG_LEVEL || 'info'};
 }

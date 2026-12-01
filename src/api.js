@@ -1,6 +1,6 @@
 import { D1Rest } from './d1.js';
 import { storeRequest } from './store-service.js';
-import { shortenClaim } from './claim-link.js';
+
 
 export class ApiError extends Error {
   constructor(status, message, code = 'API_HTTP') {
@@ -37,7 +37,6 @@ export class StoreApi {
   session(buyer, state) { return this.call(`/customers/${encodeURIComponent(buyer)}/session`, 'PUT', state); }
   createOrder(data) { return this.call('/orders', 'POST', data); }
   order(id) { return this.call(`/orders/${encodeURIComponent(id)}`); }
-  async claimLink(orderId, adminNumber) { return { url: await shortenClaim(adminNumber, await this.order(orderId)) }; }
   orders() { return this.call('/orders'); }
   async action(id, data) {
     const order = await this.call(`/orders/${encodeURIComponent(id)}/actions`, 'POST', data);

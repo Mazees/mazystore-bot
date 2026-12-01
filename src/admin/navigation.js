@@ -1,8 +1,9 @@
+import { literal } from '../telegram.js';
 import { parseStock, encryptStock, decryptStock, availability } from '../inventory.js';
 import { randomUUID } from 'node:crypto';
 import { screen, orderDetails, variantDetails, money, phone, date, statusLabels, orderStatus } from './render.js';
 import { orderActions, actionLabels, requiresReason, executeOrderAction, notifyOrderAction } from './actions.js';
-import { buyerContact, waLink } from '../contact.js';
+import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
 
@@ -27,14 +28,14 @@ const menuView = state => {
 export class AdminNavigation {
   constructor(api, transport, local, runtime = () => ({}), config = {}, reportError = () => {}) {
     this.api = api; this.transport = transport; this.local = local; this.runtime = runtime;
-    this.adminNumber = config.adminNumber || config.adminJid?.split('@')[0];
+    this.adminUsername = config.adminUsername;
     this.menus=transport.menus; this.reportError = reportError; this.dataKey = config.dataKey;
     this.testimonials = new Testimonials(local, transport);
   }
 
   async unavailable(message) {
     const counts = this.local.outboxSummary?.() || {};
-    return this.transport.text(message.jid, screen('Admin › Koneksi', `D1 belum dapat diakses.\nKode: API_NETWORK\nWhatsApp: ${this.runtime().whatsapp ? 'Terhubung' : 'Belum terhubung'}\nAntrean keluar: ${counts.pending || 0}\n\nPeriksa status pesanan sebelum mengulang tindakan. Coba /admin setelah koneksi pulih.`, { root: true }), `${message.jid}:${message.id}:admin:offline`);
+    return this.transport.text(message.jid, screen('Admin › Koneksi', `D1 belum dapat diakses.\nKode: API_NETWORK\nTelegram: ${this.runtime().telegram ? 'Terhubung' : 'Belum terhubung'}\nAntrean keluar: ${counts.pending || 0}\n\nPeriksa status pesanan sebelum mengulang tindakan. Coba /admin setelah koneksi pulih.`, { root: true }), `${message.jid}:${message.id}:admin:offline`);
   }
 
   async failure(message, error, state) {
@@ -57,7 +58,7 @@ export class AdminNavigation {
     const ctx = {
       owner, message, state: owner.session.admin,
       send: (jid, text, context) => this.transport.text(jid, text, `${event}:admin:${sequence++}`, context),
-      save: async state => { ctx.state = state; await this.api.session(owner.buyer, { ...owner.session, admin: state }); },
+      save: async state => { ctx.state = state; await this.api.session(owner.buyer, { ...owner.session, mode:'admin', admin: state }); },
     };
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
@@ -75,7 +76,7 @@ export class AdminNavigation {
         }
         if (message.quotedId) {
           let ref;
-          try { ref = await this.api.message(owner.buyer, message.quotedId); }
+          try { ref = this.local.menuReference(message.jid,message.quotedId) || this.local.messageReference(message.jid,message.quotedId) || await this.api.message(owner.buyer, message.quotedId); }
           catch (error) { if (error.status !== 404) throw error; }
           if (ref?.kind !== 'menu' || ref.menu_token !== ctx.state.token) {
             return await ctx.send(message.jid, renderMessage('ADMIN · AUTOTESTI', ['Pesan yang dibalas bukan detail order terbaru. Ketik /post dari detail order yang sedang dibuka.']), null);
@@ -85,7 +86,7 @@ export class AdminNavigation {
       }
       if (message.quotedId) {
         let ref;
-        try { ref = await this.api.message(owner.buyer, message.quotedId); }
+        try { ref = this.local.menuReference(message.jid,message.quotedId) || this.local.messageReference(message.jid,message.quotedId) || await this.api.message(owner.buyer, message.quotedId); }
         catch (error) {
           if (error.status !== 404) throw error;
           return await ctx.send(message.jid, renderMessage('ADMIN · KONTAK', ['Referensi tidak dikenali. Tidak ada pesan yang diteruskan.', 'Buka /admin → Pesanan & pembayaran → pilih pesanan → Hubungi buyer.']), null);
@@ -100,7 +101,6 @@ export class AdminNavigation {
         return await this.show(ctx, view, `Perintah lama tidak dijalankan. Buka /admin → ${target}.`);
       }
       if (!ctx.state || ctx.state.uiVersion !== UI_VERSION) return await this.show(ctx, { screen: 'home' }, 'Buka menu admin untuk melanjutkan.');
-      if(message.pollOption) {const option=ctx.state.options?.[text];if(option)return await this.select(ctx,option,event);}
       if (command === '/kembali' || command === '/batal') return await this.show(ctx,ctx.state,'Gunakan menu untuk Kembali atau Beranda.');
       if (ctx.state.screen === 'broadcastInput') {
         if (message.document) return await this.show(ctx, ctx.state, 'Kirim foto sebagai gambar, bukan dokumen.');
@@ -110,12 +110,12 @@ export class AdminNavigation {
         catch (error) { return await this.show(ctx, ctx.state, error.message?.startsWith('Gambar terlalu besar') ? error.message : 'Gambar belum berhasil diunduh. Kirim ulang foto untuk broadcast.'); }
         return await this.apply(ctx, child(ctx.state, { pending: { kind:'broadcast',key:ctx.state.draft.key,text,image } }));
       }
-      if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui WA buyer, bukan bot.');
+      if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui Telegram buyer, bukan bot.');
       if (ctx.state.screen === 'testimonialLink') {
         try {
           await this.testimonials.setChannel(text);
         } catch (error) { return await this.show(ctx, ctx.state, error.message); }
-        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, '✓ Saluran tersimpan.');
+        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Saluran tersimpan.');
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
@@ -123,11 +123,11 @@ export class AdminNavigation {
       if (ctx.state.screen === 'add') return await this.addInput(ctx, text);
       if (ctx.state.screen === 'addCategory') return await this.categoryInput(ctx, text);
       if (ctx.state.screen === 'renameCategory') return await this.renameCategoryInput(ctx, text);
-      const option = message.pollOption && ctx.state.options?.[/^\d+$/.test(text) ? String(Number(text)) : text];
+      const option = null;
       if (!option) return await this.show(ctx, ctx.state, 'Pilihan tidak valid. Gunakan pilihan pada menu.');
       return await this.select(ctx, option, event);
     } catch (error) {
-      if((message.pollOption || message.menuOption) && error.status!==409)throw error;
+      if(message.menuOption && error.status!==409)throw error;
       if (error.status === 409) {
         const s = ctx.state;
         if (s?.pending?.kind === 'category') return this.show(ctx, s.back || { screen: 'categories' }, error.message);
@@ -139,20 +139,18 @@ export class AdminNavigation {
     }
   }
 
-  async orderPoll(message,owner,menu,index) { return this.orderMenu(message,owner,menu,index); }
 
   async orderMenu(message,owner,menu,index) {
     const order=await this.api.order(menu.orderId);
     const ctx={owner,message,state:{screen:'order',orderId:order.id,version:order.version,back:{screen:'orders',filter:'all'}},send:(jid,text,context)=>this.transport.text(jid,text,message.id+':'+randomUUID(),context),save:async state=>{ctx.state=state;await this.api.session(owner.buyer,{...owner.session,admin:state});}};
+    if(!order.buyer.startsWith('tg:'))return this.show(ctx,ctx.state,'Riwayat WhatsApp hanya dapat dibaca.');
     const choice=menu.options[index];
     if(message.repeated || order.status!==menu.status || menu.version !== undefined && order.version !== menu.version || !orderActions(order).some(a=>a.id===choice.id))return this.show(ctx,ctx.state,'Status pesanan berubah. Pilih tindakan dari detail terbaru.');
     return this.select(ctx,{type:'orderAction',id:choice.id},message.actionKey || message.id);
   }
 
   async contact(ctx, buyer, orderId = null) {
-    const content = orderId
-      ? buyerContact(await this.api.order(orderId))
-      : renderMessage('ADMIN · HUBUNGI BUYER', [`Nomor: ${phone(buyer)}`, 'Klik link untuk chat langsung. Pesan dan gambar tidak diteruskan oleh bot.']) + '\n\n' + waLink(buyer, 'Halo, saya admin Mazy Store.');
+    const content = buyerContact(orderId ? await this.api.order(orderId) : {buyer,id:'-'});
     await ctx.send(ctx.message.jid, content, null);
   }
 
@@ -168,12 +166,13 @@ export class AdminNavigation {
     if (!ref?.order_id || ref.kind === 'menu') return reply('Pesan yang dibalas tidak memiliki referensi order. Reply notifikasi order atau foto bukti pembayaran dari bot.');
     const order = await this.api.order(ref.order_id);
     if (order.buyer !== ref.buyer) return reply('Referensi buyer tidak cocok dengan order. Tidak ada perubahan.');
+    if(!order.buyer.startsWith('tg:'))return reply('Riwayat WhatsApp hanya dapat dibaca.');
     const action = command === '/selesai' && order.status === 'refund_pending' ? 'refund_complete' : shortcuts[command];
     if (!orderActions(order).some(option => option.id === action)) return reply(`ID: ${order.id}\nStatus: ${orderStatus(order)}\nTindakan ${command} tidak tersedia untuk status ini. Tidak ada perubahan.`);
     if (requiresReason(action) && (!reason || reason.length > 2000)) return reply(`Reply pesan yang sama dengan ${command} alasan (1–2000 karakter).`);
     const pending = { action, reason: requiresReason(action) ? reason : '', key: `${event}:order:${action}`, version: order.version };
     const updated = await executeOrderAction(this.api, order, pending);
-    await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminNumber);
+    await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminUsername);
     if (action === 'complete') await this.postTestimonial(ctx, updated);
     return ctx.send(ctx.message.jid, renderMessage('ADMIN · PESANAN', [`ID: ${updated.id}\nBuyer: ${phone(updated.buyer)}\nStatus: ${orderStatus(updated)}`, updated.status === 'processing' && updated.delivery_mode === 'auto' ? 'Barang dikirim otomatis. Status akan menjadi Selesai setelah seluruh kiriman berhasil, tanpa perlu perintah penyelesaian manual.' : updated.status === 'processing' ? '/selesaikan jika pesanan sudah selesai di proses\n/refund alasan - Tawarkan refund ke buyer' : updated.status === 'refund_pending' ? updated.refund_accepted ? 'Buyer sudah menyetujui refund. Kembalikan uang, lalu reply /selesai.' : 'Tunggu buyer mengetik /setujui sebelum mengembalikan uang.' : ['awaiting_payment','awaiting_proof','review'].includes(updated.status) ? 'Reply /batal untuk membatalkan pesanan.' : '']), { buyer: updated.buyer, orderId: updated.id, role: 'admin', kind: 'relay', purpose: 'transaction' });
   }
@@ -214,10 +213,10 @@ export class AdminNavigation {
       path += ' › Autotesti saluran';
       const settings = this.testimonials.settings();
       body = `Status: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\nSaluran: ${settings.name || 'Belum diatur'}${settings.link ? `\n${settings.link}` : ''}\n\nPosting gambar dan caption langsung saat order Selesai. Tidak memakai antrean. Posting manual juga memerlukan fitur Aktif.`;
-      choices([{ type: 'go', screen: 'testimonialLink', label: settings.jid ? 'Ubah saluran' : 'Atur saluran' }, { type: 'toggleTestimonial', enabled: !settings.enabled, label: settings.enabled ? 'Nonaktifkan' : 'Aktifkan' }]);
+      choices([{ type: 'go', screen: 'testimonialLink', label: settings.channelId ? 'Ubah saluran' : 'Atur saluran' }, { type: 'toggleTestimonial', enabled: !settings.enabled, label: settings.enabled ? 'Nonaktifkan' : 'Aktifkan' }]);
     } else if (s.screen === 'testimonialLink') {
       path += ' › Autotesti › Atur saluran';
-      body = 'Kirim link https://whatsapp.com/channel/...\nNomor bot wajib ADMIN atau OWNER saluran. Saluran hanya disimpan setelah izin berhasil diperiksa.';
+      body = 'Kirim @username, https://t.me/username, atau ID channel privat -100...\nBot wajib admin channel dengan izin mengirim posting. Pengaturan disimpan setelah izin diperiksa.';
     } else if (s.screen === 'broadcast') {
       path += ' › Broadcast';
       const counts = this.local.broadcastSummary();
@@ -258,15 +257,15 @@ export class AdminNavigation {
       const item=await this.api.stockItem(s.stockId);
       s.version=item.version;s.variantId=item.variant_id;
       path += ' › Gudang › Detail stok';
-      body='Status: '+({available:'Tersedia',reserved:'Dipesan',sold:'Terjual'}[item.state])+'\n\n'+decryptStock(item.payload,this.dataKey);
+      body='Status: '+({available:'Tersedia',reserved:'Dipesan',sold:'Terjual'}[item.state])+'\n\n'+literal(decryptStock(item.payload,this.dataKey));
       if(item.state==='available')choices([{type:'editStock',label:'Edit isi stok'},{type:'deleteStock',label:'Hapus stok permanen'}]);
     } else if (s.screen === 'orderStock') {
       path += ' › Pesanan › Barang';
       const {items}=await this.api.orderStock(s.orderId);
-      body=items.map((item,i)=>'Barang '+(i+1)+'\n'+decryptStock(item.payload,this.dataKey)).join('\n\n────────────────────\n\n') || 'Tidak ada stok yang terikat pada order ini.';
+      body=items.map((item,i)=>'Barang '+(i+1)+'\n'+literal(decryptStock(item.payload,this.dataKey))).join('\n\n────────────────────\n\n') || 'Tidak ada stok yang terikat pada order ini.';
     } else if (s.screen === 'stockAdd' || s.screen === 'stockEdit') {
       path += ' › Gudang › '+(s.screen==='stockEdit'?'Edit stok':s.batch?'Tambah batch':'Tambah satuan');
-      body=s.screen==='stockEdit' ? 'Isi saat ini:\n'+decryptStock((await this.api.stockItem(s.stockId)).payload,this.dataKey)+'\n\nKirim seluruh isi pengganti (1–2000 karakter).' : s.batch ? 'Kirim batch sebagai teks atau file .txt UTF-8 maksimal 256 KiB.\nPisahkan unit dengan baris ---\nMaksimal 100 unit; masing-masing 1–2000 karakter. Seluruh batch diperiksa sebelum disimpan.' : 'Kirim isi satu paket barang (1–2000 karakter).';
+      body=s.screen==='stockEdit' ? 'Isi saat ini:\n'+literal(decryptStock((await this.api.stockItem(s.stockId)).payload,this.dataKey))+'\n\nKirim seluruh isi pengganti (1–2000 karakter).' : s.batch ? 'Kirim batch sebagai teks atau file .txt UTF-8 maksimal 256 KiB.\nPisahkan unit dengan baris ---\nMaksimal 100 unit; masing-masing 1–2000 karakter. Seluruh batch diperiksa sebelum disimpan.' : 'Kirim isi satu paket barang (1–2000 karakter).';
     } else if (s.screen === 'categories' || s.screen === 'variants' || s.screen === 'variant') {
       const { categories, variants } = await this.api.catalog();
       const category = categories.find(c => c.id === s.categoryId);
@@ -322,7 +321,7 @@ export class AdminNavigation {
       await this.api.adminSummary();
       const runtime = this.runtime();
       const counts = this.local.outboxSummary();
-      body = `WhatsApp: ${runtime.whatsapp ? '🟢 Terhubung' : '⚪ Belum terhubung'}\nD1: 🟢 Terjangkau\nAntrean keluar: ${counts.pending}\nHasil kirim meragukan: ${counts.uncertain}\n\n${choices([{ type: 'go', screen: 'uncertain', label: 'Periksa pengiriman meragukan' }, { type: 'refresh', label: 'Perbarui status' }])}`;
+      body = `Telegram: ${runtime.telegram ? 'Terhubung' : 'Belum terhubung'}\nD1: Terjangkau\nAntrean keluar: ${counts.pending}\nHasil kirim meragukan: ${counts.uncertain}\n\n${choices([{ type: 'go', screen: 'uncertain', label: 'Periksa pengiriman meragukan' }, { type: 'refresh', label: 'Perbarui status' }])}`;
     } else if (s.screen === 'uncertain') {
       path += ' › Pengiriman › Perlu diperiksa';
       const jobs = this.local.uncertain();
@@ -336,7 +335,7 @@ export class AdminNavigation {
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{buyer:ctx.owner.buyer,route:'admin',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {
@@ -369,7 +368,7 @@ export class AdminNavigation {
     }
     if (option.type === 'deleteAllStock') {
       const result = await this.api.changeStock('all', {mode:'delete_all',variantId:s.variantId,items:option.items});
-      return this.show(ctx, location(s), '✓ ' + result.deleted + ' stok tersedia dihapus permanen.');
+      return this.show(ctx, location(s), '' + result.deleted + ' stok tersedia dihapus permanen.');
     }
     if (option.type === 'back') return this.show(ctx, s.back || { screen: 'home' });
     if (option.type === 'home') return this.show(ctx, { screen: 'home' });
@@ -386,7 +385,7 @@ export class AdminNavigation {
       if(item.state!=='available' || item.version!==s.version)return this.show(ctx,location(s),'Stok berubah atau sudah dialokasikan.');
       if(option.type==='editStock')return this.show(ctx,child(s,{screen:'stockEdit',stockId:item.id,variantId:item.variant_id,version:item.version}));
       await this.api.changeStock(item.id,{mode:'delete',expectedVersion:item.version});
-      return this.show(ctx,{screen:'stockList',variantId:item.variant_id,back:{screen:'variant',variantId:item.variant_id}},'✓ Stok dihapus permanen.');
+      return this.show(ctx,{screen:'stockList',variantId:item.variant_id,back:{screen:'variant',variantId:item.variant_id}},'Stok dihapus permanen.');
     }
     if (option.type === 'refresh') return this.show(ctx, location(s));
     if (option.type === 'toggleTestimonial') {
@@ -410,6 +409,7 @@ export class AdminNavigation {
     if (option.type === 'variant') return this.show(ctx, child(s, { screen: 'variant', categoryId: s.categoryId, variantId: option.id }));
     if (option.type === 'orderAction') {
       const order = await this.api.order(s.orderId);
+      if(!order.buyer.startsWith('tg:'))return this.show(ctx,location(s),'Riwayat WhatsApp hanya dapat dibaca.');
       if (order.version !== s.version) return this.show(ctx, location(s), 'Order berubah. Pilih lagi dari detail terbaru.');
       if (!orderActions(order).some(a => a.id === option.id)) return this.show(ctx, location(s), 'Tindakan tidak lagi tersedia.');
       if (option.id === 'contact') return this.contact(ctx, order.buyer, order.id);
@@ -443,11 +443,11 @@ export class AdminNavigation {
       const values=parseStock(text,s.screen==='stockAdd' && s.batch);
       if(s.screen==='stockEdit') {
         await this.api.changeStock(s.stockId,{mode:'edit',expectedVersion:s.version,payload:encryptStock(values[0],this.dataKey)});
-        return this.show(ctx,{screen:'stockItem',stockId:s.stockId,variantId:s.variantId,back:{screen:'stockList',variantId:s.variantId}},'✓ Stok diperbarui.');
+        return this.show(ctx,{screen:'stockItem',stockId:s.stockId,variantId:s.variantId,back:{screen:'stockList',variantId:s.variantId}},'Stok diperbarui.');
       }
       const result=await this.api.addStock({key:event,variantId:s.variantId,items:values.map(value=>encryptStock(value,this.dataKey))});
       const variant=(await this.api.catalog()).variants.find(v=>v.id===s.variantId);
-      return this.show(ctx,{screen:'variant',variantId:s.variantId,categoryId:variant.category_id,back:{screen:'variants',categoryId:variant.category_id}},'✓ '+result.added+' stok ditambahkan. Stok tersedia: '+variant.stock_available+'.');
+      return this.show(ctx,{screen:'variant',variantId:s.variantId,categoryId:variant.category_id,back:{screen:'variants',categoryId:variant.category_id}},''+result.added+' stok ditambahkan. Stok tersedia: '+variant.stock_available+'.');
     } catch(error) {
       if(error.status && error.status!==400 && error.status!==409)throw error;
       if(error.status===409)return this.show(ctx,{screen:'stockList',variantId:s.variantId,back:{screen:'variant',variantId:s.variantId}},error.message);
@@ -503,54 +503,53 @@ export class AdminNavigation {
     if (pending.kind === 'broadcast') {
       const recipients = await this.recipients();
       this.local.queueBroadcast(pending.key, recipients, pending.text, pending.image);
-      return this.show(ctx, { screen: 'broadcast', back: { screen: 'home' } }, recipients.length ? `✓ Broadcast untuk ${recipients.length} pelanggan masuk antrean.` : 'Belum ada pelanggan yang dapat menerima broadcast.');
+      return this.show(ctx, { screen: 'broadcast', back: { screen: 'home' } }, recipients.length ? `Broadcast untuk ${recipients.length} pelanggan masuk antrean.` : 'Belum ada pelanggan yang dapat menerima broadcast.');
     }
     if (pending.kind === 'cancelBroadcast') {
       const count = this.local.cancelBroadcast();
-      return this.show(ctx, { screen: 'broadcast', back: { screen: 'home' } }, `✓ ${count} kiriman broadcast dibatalkan.`);
+      return this.show(ctx, { screen: 'broadcast', back: { screen: 'home' } }, `${count} kiriman broadcast dibatalkan.`);
     }
     if (pending.kind === 'categoryEdit') {
       const category = await this.api.categoryAction(s.categoryId, { mode: pending.mode, expectedVersion: pending.version, name: pending.name });
-      if (pending.mode === 'delete') return this.show(ctx, { screen: 'categories', back: { screen: 'home' } }, '✓ Katalog dihapus. Pesanan lama tetap tersimpan.');
-      return this.show(ctx, { screen: 'variants', categoryId: category.id, back: { screen: 'categories' } }, '✓ Nama katalog diperbarui.');
+      if (pending.mode === 'delete') return this.show(ctx, { screen: 'categories', back: { screen: 'home' } }, 'Katalog dihapus. Pesanan lama tetap tersimpan.');
+      return this.show(ctx, { screen: 'variants', categoryId: category.id, back: { screen: 'categories' } }, 'Nama katalog diperbarui.');
     }
     if (pending.kind === 'category') {
       const category = await this.api.category({ name: pending.name, key: pending.key });
-      return this.show(ctx, { screen: 'variants', categoryId: category.id, back: s.back?.back || { screen: 'categories' } }, '✓ Katalog ditambahkan. Pilih Tambah varian untuk mengisi produk.');
+      return this.show(ctx, { screen: 'variants', categoryId: category.id, back: s.back?.back || { screen: 'categories' } }, 'Katalog ditambahkan. Pilih Tambah varian untuk mengisi produk.');
     }
     if (pending.kind === 'order') {
       const before = await this.api.order(s.orderId);
       if (before.version !== pending.version) return this.show(ctx, { screen: 'order', orderId: before.id, back: { screen: 'orders', filter: 'all' } }, 'Order berubah. Pilih ulang tindakan.');
       const updated = await executeOrderAction(this.api, before, pending);
-      await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminNumber);
+      await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminUsername);
       if (pending.action === 'complete') await this.postTestimonial(ctx, updated);
-      return this.show(ctx, { screen: 'order', orderId: updated.id, back: { screen: 'orders', filter: 'all' } }, '✓ Perubahan tersimpan dan pemberitahuan buyer masuk antrean.');
+      return this.show(ctx, { screen: 'order', orderId: updated.id, back: { screen: 'orders', filter: 'all' } }, 'Perubahan tersimpan dan pemberitahuan buyer masuk antrean.');
     }
     if (pending.kind === 'add') {
       const v = await this.api.variant({ ...pending.draft, mode: 'add' });
-      return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, '✓ Varian dibuat dengan status Kosong. Periksa sebelum menandainya Ready.');
+      return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, 'Varian dibuat dengan status Kosong. Periksa sebelum menandainya Ready.');
     }
     if (pending.kind === 'variant') {
       const v = await this.api.variant({ id: s.variantId, mode: pending.field, expectedVersion: pending.version, ...(pending.field === 'price' ? { price: pending.value } : ['name','terms'].includes(pending.field) ? { value: pending.value } : pending.field === 'ready' ? { ready: pending.ready } : pending.field === 'delivery' ? {deliveryMode:pending.deliveryMode} : {}) });
-      if (v.deleted) return this.show(ctx, { screen: 'variants', categoryId: v.category_id, back: { screen: 'categories' } }, '✓ Varian dihapus permanen. Pesanan lama tetap tersimpan.');
-      return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, '✓ Perubahan tersimpan.');
+      if (v.deleted) return this.show(ctx, { screen: 'variants', categoryId: v.category_id, back: { screen: 'categories' } }, 'Varian dihapus permanen. Pesanan lama tetap tersimpan.');
+      return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, 'Perubahan tersimpan.');
     }
     if (pending.kind === 'retry') {
       const job = this.local.uncertainById(pending.id);
       if (!job || job.jid !== pending.jid) return this.show(ctx, { screen: 'uncertain', back: { screen: 'system' } }, 'Pesan sudah berubah atau kedaluwarsa.');
       const retried = this.local.retry(job.id);
-      return this.show(ctx, { screen: 'uncertain', back: { screen: 'system' } }, retried ? '✓ Pesan masuk antrean pengiriman ulang.' : 'Pesan tidak lagi dapat diulang.');
+      return this.show(ctx, { screen: 'uncertain', back: { screen: 'system' } }, retried ? 'Pesan masuk antrean pengiriman ulang.' : 'Pesan tidak lagi dapat diulang.');
     }
   }
 
   async recipients() {
-    const normalize = jid => jid?.replace(/:\d+@/, '@');
-    const excluded = new Set([`${this.adminNumber}@s.whatsapp.net`, normalize(this.transport.socket?.user?.id), normalize(this.transport.socket?.user?.lid)]);
+    const excluded = new Set([this.transport.config.adminId,'tg:'+this.transport.client?.me?.id]);
     const recipients = new Set();
     let after = '';
     while (true) {
       const page = await this.api.broadcastRecipients(after);
-      for (const jid of page.items) if (!excluded.has(jid)) recipients.add(jid);
+      for (const jid of page.items) if (jid.startsWith('tg:') && !excluded.has(jid)) recipients.add(jid);
       if (!page.hasNext) break;
       after = page.items.at(-1);
     }

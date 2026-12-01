@@ -3,30 +3,22 @@ const bold = value => `*${clean(value).replace(/\*/g, '')}*`;
 
 export function renderMessage(title, sections = []) {
   const body = sections.filter(value => value !== undefined && value !== null).map(clean).filter(Boolean);
-  const header = `┏━━━━━━━━━━━━━━━━━━━┓\n┃  ${bold(clean(title).replaceAll(' · ', ' | '))}\n┗━━━━━━━━━━━━━━━━━━━┛`;
-  return header + (body.length ? '\n\n' + body.join('\n\n────────────────────\n\n') : '');
+  return bold(clean(title).replaceAll(' · ', ' | ')) + (body.length ? '\n\n' + body.join('\n\n────────────────────\n\n') : '');
 }
 
-// Keep titles, links, and ordinary words together across WhatsApp messages.
+// Preserve links and protected credential blocks when splitting Telegram text.
+const length = value => Array.from(value.replace(/\uE000([A-Za-z0-9+/=]*)\uE001/g,(_,encoded)=>Buffer.from(encoded,'base64').toString('utf8'))).length;
 export function splitMessage(text, limit = 4000) {
-  if (Array.from(text).length <= limit) return [text];
-  const chunks = [];
-  let buffer = '';
-  let size = 0;
-  for (const token of text.match(/\*[^\n*]+\*|https?:\/\/\S+|\s+|[^\s*]+|\*/gu) || []) {
-    const chars = Array.from(token);
-    if (size + chars.length > limit && buffer) {
-      if (buffer.trim()) chunks.push(buffer.trim());
-      buffer = ''; size = 0;
-    }
-    if (chars.length > limit) {
-      if (/^https?:\/\//.test(token)) throw new Error('Link melebihi batas panjang pesan WhatsApp.');
-      while (chars.length > limit) chunks.push(chars.splice(0, limit).join(''));
-    }
-    const rest = chars.join('');
-    buffer += size ? rest : rest.trimStart();
-    size = Array.from(buffer).length;
+  if(length(text)<=limit)return[text];
+  const chunks=[];let buffer='',size=0;
+  for(const token of text.match(/\uE000[A-Za-z0-9+/=]*\uE001|\*[^\n*]+\*|https?:\/\/\S+|\s+|[^\s*]+|\*/gu)||[]) {
+    const count=length(token);
+    if(size+count>limit && buffer){if(buffer.trim())chunks.push(buffer.trim());buffer='';size=0;}
+    if(count>limit){
+      if(/^https?:\/\//.test(token))throw new Error('Link melebihi batas pesan Telegram.');
+      const chars=Array.from(token);while(chars.length>limit)chunks.push(chars.splice(0,limit).join(''));
+      buffer=chars.join('');size=length(buffer);
+    }else{buffer+=size?token:token.trimStart();size=length(buffer);}
   }
-  if (buffer.trim()) chunks.push(buffer.trim());
-  return chunks;
+  if(buffer.trim())chunks.push(buffer.trim());return chunks;
 }

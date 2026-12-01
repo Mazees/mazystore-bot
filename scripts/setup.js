@@ -5,7 +5,7 @@ const template = await readFile(new URL('../.env.example', import.meta.url), 'ut
 const env = template.replace('replace-with-64-hex-characters', randomBytes(32).toString('hex'));
 try {
   await writeFile(new URL('../.env', import.meta.url), env, { flag: 'wx', mode: 0o600 });
-  console.log('.env dibuat dengan secret acak. Isi ADMIN_NUMBER, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_DATABASE_ID, CLOUDFLARE_API_TOKEN, dan PORT. Jangan bagikan .env.');
+  console.log('.env dibuat dengan secret acak. Isi TELEGRAM_BOT_TOKEN, ADMIN_TELEGRAM_ID, ADMIN_TELEGRAM_USERNAME, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_DATABASE_ID, CLOUDFLARE_API_TOKEN, dan PORT. Jangan bagikan .env.');
 } catch (error) {
   if (error.code === 'EEXIST') console.log('.env sudah ada; tidak ditimpa.');
   else throw error;

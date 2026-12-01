@@ -1,38 +1,17 @@
 import { renderMessage } from './ui.js';
-
-export function waLink(number, message) {
-  const phone = String(number).split('@')[0];
-  if (!/^[1-9]\d{7,14}$/.test(phone)) throw new Error('Nomor WhatsApp kontak tidak valid.');
-  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+export function telegramLink(username,message='') {
+  if(!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(username))throw new Error('Username Telegram admin tidak valid.');
+  return 'https://t.me/'+username+(message?'?text='+encodeURIComponent(message):'');
 }
-
-export function claimDestination(adminNumber, order) {
-  if (order.status !== 'processing' || order.delivery_mode === 'auto') throw new Error('CLAIM hanya tersedia untuk pembayaran yang sudah disetujui dan sedang diproses.');
-  const claim = renderMessage('CLAIM PEMBELIAN', [
-    `ID: ${order.id}\nBuyer: ${order.buyer.split('@')[0]}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: ${order.quantity}\nTotal: Rp${Number(order.total).toLocaleString('id-ID')}`,
-  ]) + '\n\n────────────────────';
-  return waLink(adminNumber, claim);
+export function claimDestination(adminUsername,order) {
+  if(order.status!=='processing'||order.delivery_mode==='auto')throw new Error('CLAIM hanya tersedia untuk pesanan manual Diproses.');
+  return telegramLink(adminUsername,`CLAIM PEMBELIAN\n\nID: ${order.id}\nBuyer: ${order.buyer}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: ${order.quantity}\nTotal: Rp${Number(order.total).toLocaleString('id-ID')}`);
 }
-
-export async function claimMessage(api, adminNumber, order) {
-  if (order.status !== 'processing') throw new Error('CLAIM hanya tersedia untuk pembayaran yang sudah disetujui dan sedang diproses.');
-  const { url } = await api.claimLink(order.id, adminNumber);
-  const fallback = url === `https://wa.me/${adminNumber}`;
-  return renderMessage('MAZY STORE · CLAIM', [
-    `Klik link untuk CLAIM ke admin:\n${url}`,
-    `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: ${order.quantity}\nTotal: Rp${Number(order.total).toLocaleString('id-ID')}\nStatus: Diproses`,
-    fallback ? 'Pembayaran disetujui. Shortlink belum tersedia. Buka chat admin melalui link di atas, lalu kirim ID pesanan ini untuk CLAIM.' : 'Pembayaran disetujui. Link membuka WA admin dengan rincian CLAIM lengkap untuk penyerahan barang dan koordinasi OTP.',
-  ]);
+export async function claimMessage(_api,adminUsername,order) {
+  return renderMessage('MAZY STORE | CLAIM',[`ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: ${order.quantity}\nTotal: Rp${Number(order.total).toLocaleString('id-ID')}\nStatus: Diproses`,'Pembayaran disetujui. Gunakan tombol CLAIM untuk menghubungi admin, lalu kirim draft rincian pembelian.'])+'\n\n'+claimDestination(adminUsername,order);
 }
-
-export function helpMessage(adminNumber) {
-  const text = 'Halo admin Mazy Store, saya ingin bertanya tentang produk.';
-  return renderMessage('MAZY STORE · HUBUNGI ADMIN', [
-    'Bantuan produk & pembayaran',
-    'Klik link di bawah untuk chat langsung dengan admin:',
-  ]) + '\n\n' + waLink(adminNumber, text);
-}
-
+export function helpMessage(adminUsername) {return renderMessage('MAZY STORE | HUBUNGI ADMIN',['Bantuan produk dan pembayaran','Gunakan tombol untuk menghubungi admin langsung.'])+'\n\n'+telegramLink(adminUsername,'Halo admin Mazy Store, saya ingin bertanya tentang produk.');}
 export function buyerContact(order) {
-  return renderMessage('ADMIN · HUBUNGI BUYER', [`Buyer: ${order.buyer.split('@')[0]}\nID Pesanan: ${order.id}`, 'Klik link di bawah untuk chat langsung. Balasan pada notifikasi bot tidak diteruskan.']) + '\n\n' + waLink(order.buyer, `Halo, saya admin Mazy Store untuk pesanan ${order.id}.`);
+  if(!order.buyer.startsWith('tg:'))return renderMessage('ADMIN | RIWAYAT WHATSAPP',[`ID: ${order.id}\nBuyer lama: ${order.buyer.split('@')[0]}`,'Riwayat baca-saja. Akun ini tidak terhubung ke pelanggan Telegram.']);
+  return renderMessage('ADMIN | HUBUNGI BUYER',[`Buyer: ${order.buyer.slice(3)}\nID Pesanan: ${order.id}`,'Buka profil pelanggan. Akses chat mengikuti pengaturan privasi pelanggan.'])+'\n\ntg://user?id='+order.buyer.slice(3);
 }

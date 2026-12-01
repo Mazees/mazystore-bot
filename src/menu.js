@@ -1,130 +1,55 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { generateMessageIDV2, generateWAMessageFromContent, prepareWAMessageMedia, jidNormalizedUser } from 'baileys';
 
-export function buttonReplyId(content) {
-  const native = content.interactiveResponseMessage?.nativeFlowResponseMessage;
-  if (native) {
-    if (typeof native.paramsJson !== 'string' || native.paramsJson.length > 4096) return '';
-    try {
-      const value = JSON.parse(native.paramsJson);
-      let id = value?.id || value?.selectedRowId || value?.selected_row_id;
-      if (!id && typeof value?.response_json === 'string' && value.response_json.length <= 4096) {
-        const nested = JSON.parse(value.response_json);
-        id = nested?.id || nested?.selectedRowId;
-      }
-      return typeof id === 'string' && id.length <= 512 ? id : '';
-    }
-    catch { return ''; }
-  }
-  if (content.listResponseMessage) {
-    const id = content.listResponseMessage.singleSelectReply?.selectedRowId;
-    return typeof id === 'string' && id.length <= 512 ? id : '';
-  }
-  const legacy = content.buttonsResponseMessage || content.templateButtonReplyMessage;
-  if (legacy) {
-    const id = legacy.selectedButtonId || legacy.selectedId;
-    return typeof id === 'string' && id.length <= 512 ? id : '';
-  }
-}
-
-const plain = value => String(value || '').replace(/[*_~\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
-const take = (value, size) => Array.from(value).slice(0, size).join('');
 const mutates = option => ['confirmDelete','cancelBroadcast','retry','toggleTestimonial'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
+const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
+const style = o => /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 
 export class InteractiveMenu {
-  constructor(local, transport) { this.local = local; this.transport = transport; this.banner = null; this.uploading = null; }
-  async header(socket) {
-    if (this.banner?.socket === socket && Date.now() - this.banner.at < 15 * 60000) return this.banner.header;
-    if (this.uploading?.socket === socket) return this.uploading.promise;
-    const pending = { socket };
-    pending.promise = (async () => {
-      const image = await readFile(new URL('../assets/menu-banner.png', import.meta.url));
-      const media = await prepareWAMessageMedia({ image }, { upload: socket.waUploadToServer });
-      const header = { hasMediaAttachment: true, imageMessage: media.imageMessage };
-      this.banner = { socket, at: Date.now(), header };
-      return header;
-    })();
-    this.uploading = pending;
-    try { return await pending.promise; }
-    finally { if (this.uploading === pending) this.uploading = null; }
-  }
+  constructor(local, transport) {this.local=local;this.transport=transport;}
   async create(jid, menu, image = null) {
-    const socket = this.transport.socket;
-    if (!socket) throw new Error('WhatsApp belum tersambung.');
-    if (!menu.options?.length) return this.transport.send(jid, { text: menu.question });
-    const header = image
-      ? {hasMediaAttachment:true,...await prepareWAMessageMedia({image},{upload:socket.waUploadToServer})}
-      : await this.header(socket);
-    const token = randomBytes(16).toString('hex');
-    const id = generateMessageIDV2(socket.user?.id);
-    const groups = new Map();
-    menu.options.forEach((option, index) => {
-      const title = option.button || 'Menu';
-      if (!groups.has(title)) groups.set(title, []);
-      const [first, ...details] = option.label.split('\n');
-      const full = plain(first);
-      const description = plain((Array.from(full).length > 24 ? full + ' · ' : '') + details.join(' · '));
-      groups.get(title).push({ id: 'menu:' + token + ':' + index, title: take(full, 24), ...(description ? { description: take(description, 72) } : {}) });
+    const link=menu.url || menu.question.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0];
+    const question=link?menu.question.replace(link,'').trim():menu.question;
+    const token=randomBytes(16).toString('hex');
+    const page=Math.max(0,Math.min(menu.page || 0,Math.max(0,Math.ceil(menu.options.filter(o=>!navigation(o)).length/10)-1)));
+    const items=menu.options.map((option,index)=>({option,index}));
+    const content=items.filter(({option})=>!navigation(option)), nav=items.filter(({option})=>navigation(option));
+    const shown=content.slice(page*10,page*10+10), pages=Math.max(1,Math.ceil(content.length/10));
+    const descriptions=shown.map(({option},index)=>{
+      const [title,...details]=option.label.split('\n');
+      return '['+(index+1)+'] *'+title.replace(/\*/g,'')+'*'+(details.length?'\n'+details.join('\n'):'');
     });
-    const buttons = [];
-    for (const [title, rows] of groups) {
-      const sections = [];
-      for (let start = 0; start < rows.length; start += 10) sections.push({ title: start ? 'Pilihan lanjutan ' + (start / 10 + 1) : 'Pilihan', rows: rows.slice(start, start + 10) });
-      buttons.push({ name: '', buttonParamsJson: '' }, { name: 'single_select', buttonParamsJson: JSON.stringify({ title, sections, icon: 'DEFAULT' }) });
-    }
-    const descriptions = new Map();
-    menu.options.forEach(option => {
-      const group = option.button || (menu.route === 'order' || menu.view?.screen === 'order' ? 'MENU TINDAKAN' : 'PILIHAN MENU');
-      if (!descriptions.has(group)) descriptions.set(group, []);
-      descriptions.get(group).push(option);
-    });
-    const description = [...descriptions].map(([group, options]) => {
-      const rows = options.map((option, index) => {
-        const [title, ...details] = option.label.split('\n');
-        const heading = '*' + title.replace(/[*`\x00-\x1f]/g, '').trim() + '*';
-        return details.length
-          ? ['┌  ' + heading, ...details.map((line, i) => (i === details.length - 1 ? '└  ' : '│  ') + line)].join('\n')
-          : (index === options.length - 1 ? '└  ' : '├  ') + heading;
-      }).join('\n\n');
-      if (options.length === 1 && plain(options[0].label).toLowerCase() === plain(group).toLowerCase()) return rows;
-      return '*' + group.toUpperCase() + '*\n────────────────────\n' + rows;
-    }).join('\n\n');
-    const message = generateWAMessageFromContent(jid, {
-      interactiveMessage: { header, body: { text: menu.question.trimEnd() + '\n\n' + description }, footer: { text: groups.size > 1 ? 'Pilih tombol di bawah' : 'Pilih melalui tombol ' + groups.keys().next().value }, nativeFlowMessage: {
-        buttons, messageParamsJson: '{}',
-      } },
-    }, { userJid: socket.user?.id, messageId: id });
-    const { question, ...reference } = menu;
-    this.local.authSet('menu:' + token, { owner: menu.buyer, key: { remoteJid: jid, fromMe: true, id }, menu: reference, done: [] });
-    this.local.markOutgoing(id);
-    this.local.saveMessage(id, message.message);
-    // Format dan metadata yang telah diuji dari script elaina-baileys 1.4.7.
-    await socket.relayMessage(jid, message.message, { messageId: id, additionalNodes: [{ tag: 'biz', attrs: {
-      actual_actors: '2', host_storage: '2', privacy_mode_ts: String(Math.floor(Date.now() / 1000)),
-    }, content: [
-      { tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }] },
-      { tag: 'quality_control', attrs: { decision_id: randomBytes(20).toString('hex'), source_type: 'third_party' }, content: [{ tag: 'decision_source', attrs: { value: 'df' } }] },
-    ] }] });
-    return {...message, menuToken:token};
+    const text=[question.trim(),content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*':'',...descriptions,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
+    const keyboard=[];
+    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:'['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
+    if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
+    for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
+    if(link)keyboard.unshift([{text:menu.urlLabel || (/CLAIM/.test(question)?'CLAIM':/HUBUNGI BUYER/.test(question)?'Hubungi buyer':'Hubungi admin'),url:link,style:'success'}]);
+    const {question:ignoredQuestion,edit,...reference}=menu;
+    // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.
+    const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null};
+    this.local.authSet('menu:'+token,record);
+    const sent=await this.transport.send(jid,{text,image:image || await readFile(new URL('../assets/menu-banner.png',import.meta.url)),assetKey:image?undefined:'menu-banner',markup:{inline_keyboard:keyboard},edit});
+    this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId});
+    this.local.authSet('menu-message:'+jid+':'+sent.id,{kind:'menu',menu_token:menu.token || token});
+    return {...sent,menuToken:token};
   }
-  updateOrder(message, order) {
-    if (!message.menuToken) return;
-    const key = 'menu:' + message.menuToken, record = this.local.authGet(key);
-    if (record?.menu.orderId === order.id) this.local.authSet(key, {...record,menu:{...record.menu,status:order.status,version:order.version}});
+  updateOrder(message,order) {
+    if(!message.menuToken)return;
+    const key='menu:'+message.menuToken,record=this.local.authGet(key);
+    if(record?.menu.orderId===order.id)this.local.authSet(key,{...record,menu:{...record.menu,status:order.status,version:order.version}});
   }
-  async choose(message, onChoose) {
-    const match = message.buttonReply?.match(/^menu:([a-f0-9]{32}):(0|[1-9]\d*)$/);
-    const record = match && this.local.authGet('menu:' + match[1]);
-    const index = match ? Number(match[2]) : -1;
-    const option = record?.menu.options?.[index];
-    const valid = record && record.owner === message.buyer && (jidNormalizedUser(record.key.remoteJid) === jidNormalizedUser(message.jid) || jidNormalizedUser(record.key.remoteJid) === message.buyer || jidNormalizedUser(message.jid) === record.owner) && (!message.quotedId || message.quotedId === record.key.id) && option;
-    if (!valid) return this.transport.text(message.jid, 'Pilihan menu tidak dikenali atau bukan milikmu. Buka /admin atau /menu untuk melanjutkan. Tidak ada perubahan pesanan.', message.jid + ':' + message.id + ':menu-missing');
-    if (!this.transport.socket) throw new Error('WhatsApp belum tersambung.');
-    // Pastikan banner balasan siap sebelum tindakan order mengubah data.
-    await this.header(this.transport.socket);
-    const repeated = record.done.includes(index);
-    await onChoose(record, index, { ...message, actionKey: 'menu:' + match[1] + ':' + index, repeated });
-    if (mutates(option) && !repeated) this.local.authSet('menu:' + match[1], { ...record, done: [...record.done, index] });
+  async choose(message,onChoose) {
+    const match=message.buttonReply?.match(/^m:([a-f0-9]{32}):(p\d+|\d+)$/), record=match&&this.local.authGet('menu:'+match[1]);
+    if(!record || record.owner!==message.buyer || record.jid!==message.jid || record.id && String(record.id)!==String(message.cardId))return this.transport.text(message.jid,'Pilihan tidak dikenali atau bukan milikmu. Buka /start atau /admin. Tidak ada perubahan pesanan.',message.id+':invalid-menu');
+    const key='menu:'+match[1];
+    if(!record.id){record.id=String(message.cardId);record.kind=message.cardKind;this.local.authSet(key,record);}
+    const menuCard={id:record.id,kind:record.kind,fileId:record.fileId};
+    if(match[2].startsWith('p'))return onChoose(record,-1,{...message,refreshMenu:true,navigationPage:Number(match[2].slice(1)),menuCard});
+    const index=Number(match[2]),option=record.menu.options[index];
+    if(!option)return;
+    const repeated=record.done.includes(index);
+    await onChoose(record,index,{...message,menuCard,actionKey:'menu:'+match[1]+':'+index,repeated});
+    if(mutates(option)&&!repeated)this.local.authSet(key,{...record,done:[...record.done,index]});
   }
 }

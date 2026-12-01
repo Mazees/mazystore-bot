@@ -57,13 +57,13 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
   }
   if (resource === 'deliveries') {
     if (method === 'GET') {
-      if (!id) return { orders: (await db.prepare("SELECT * FROM orders WHERE delivery_mode='auto' AND status='processing' ORDER BY created_at").all()).results };
+      if (!id) return { orders: (await db.prepare("SELECT * FROM orders WHERE delivery_mode='auto' AND status='processing' AND buyer LIKE 'tg:%' ORDER BY created_at").all()).results };
       return { parts: (await sql(db,'SELECT * FROM deliveries WHERE order_id=? ORDER BY part',id).all()).results };
     }
     if (method !== 'POST' || !id) fail(405,'Metode tidak tersedia.');
     const data = await bodyOf(request,1300000);
     const order = await sql(db,'SELECT * FROM orders WHERE id=?',id).first();
-    if (!order || order.delivery_mode !== 'auto') fail(409,'Order bukan penyerahan otomatis.');
+    if (!order || !order.buyer.startsWith('tg:') || order.delivery_mode !== 'auto') fail(409,'Order bukan penyerahan otomatis.');
     if (data.mode === 'prepare') {
       if (order.status !== 'processing') fail(409,'Order tidak sedang diproses.');
       if (!Array.isArray(data.parts) || data.parts.length !== order.quantity || !data.parts.every(p => encrypted(p.payload) && /^[A-Za-z0-9]{10,100}$/.test(p.waId))) fail(400,'Bagian pengiriman tidak valid.');
@@ -79,6 +79,11 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
       ]);
       if (!result[1].meta.changes) fail(409,'Pengiriman tidak dapat dimulai; status sudah berubah.');
       return { ok: true };
+    }
+    if (data.mode === 'defer') {
+      if(typeof data.waId !== 'string')fail(400,'Kunci pengiriman tidak valid.');
+      await sql(db,"UPDATE deliveries SET state='pending',started=0 WHERE order_id=? AND wa_id=? AND state='sending'",id,data.waId).run();
+      return {ok:true};
     }
     if (['sent','uncertain','received'].includes(data.mode)) {
       if(typeof data.waId!=='string' || data.waId.length>100)fail(400,'ID pesan tidak valid.');

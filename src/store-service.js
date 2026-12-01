@@ -5,7 +5,7 @@ class HttpError extends Error {
 }
 const fail = (status, message) => { throw new HttpError(status, message); };
 const text = (value, max = 2000) => typeof value === 'string' && value.length > 0 && value.length <= max;
-const isBuyer = value => text(value, 100) && /^\d+@(s\.whatsapp\.net|lid)$/.test(value);
+const isBuyer = value => text(value, 100) && /^(?:tg:[1-9]\d*|\d+@(s\.whatsapp\.net|lid))$/.test(value);
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 const sql = (db, query, ...args) => db.prepare(query).bind(...args);
 
@@ -36,14 +36,14 @@ export async function storeRequest(db, pathName, method, body) {
     if (id === 'recipients') {
       const after = url.searchParams.get('after') || '';
       if (after && !isBuyer(after)) fail(400, 'Cursor penerima tidak valid.');
-      const rows = await sql(db, 'SELECT buyer FROM customers WHERE buyer>? ORDER BY buyer LIMIT 201', after).all();
+      const rows = await sql(db, "SELECT buyer FROM customers WHERE buyer>? AND buyer LIKE 'tg:%' ORDER BY buyer LIMIT 201", after).all();
       return { items: rows.results.slice(0,200).map(row => row.buyer), hasNext: rows.results.length > 200 };
     }
     if (id === 'summary') return db.prepare(`SELECT
       COALESCE(SUM(status='review'),0) AS review,
       COALESCE(SUM(status='processing'),0) AS processing,
       COALESCE(SUM(cancel_requested=1 AND status NOT IN ('completed','cancelled','refunded')),0) AS cancellations
-      FROM orders`).first();
+      FROM orders WHERE buyer LIKE 'tg:%'`).first();
     if (id === 'orders') {
       const filters = {
         all: '1=1', review: "status='review'", processing: "status='processing'",
@@ -166,7 +166,7 @@ export async function storeRequest(db, pathName, method, body) {
   if (resource === 'orders') {
     if (method === 'POST' && !id) {
       const data = await bodyOf(request);
-      if (!isBuyer(data.buyer) || !text(data.key, 250) || !text(data.variantId, 64) || !Number.isSafeInteger(data.quantity) || data.quantity < 1 || data.quantity > 100 || !text(data.qrisVersion, 64) || !Number.isSafeInteger(data.expectedPrice) || !text(data.expectedTerms)) fail(400, 'Data order tidak valid.');
+      if (!isBuyer(data.buyer) || !data.buyer.startsWith('tg:') || !text(data.key, 250) || !text(data.variantId, 64) || !Number.isSafeInteger(data.quantity) || data.quantity < 1 || data.quantity > 100 || !text(data.qrisVersion, 64) || !Number.isSafeInteger(data.expectedPrice) || !text(data.expectedTerms)) fail(400, 'Data order tidak valid.');
       await customer(db, data.buyer);
       const previous = await sql(db, 'SELECT * FROM orders WHERE request_key=?', data.key).first();
       if (previous) {
@@ -195,6 +195,7 @@ export async function storeRequest(db, pathName, method, body) {
     if (!order) fail(404, 'Order tidak ditemukan.');
     if (method === 'GET' && !sub) return order;
     if (method === 'POST' && sub === 'actions') {
+      if(!order.buyer.startsWith('tg:'))fail(403,'Riwayat WhatsApp hanya dapat dibaca.');
       const data = await bodyOf(request);
       if (!text(data.key, 250) || !text(data.actor, 100) || (data.reason !== undefined && (typeof data.reason !== 'string' || data.reason.length > 2000))) fail(400, 'Tindakan tidak valid.');
       const previous = await sql(db, 'SELECT * FROM order_actions WHERE action_key=?', data.key).first();

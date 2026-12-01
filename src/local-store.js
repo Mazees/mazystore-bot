@@ -16,7 +16,6 @@ export class LocalStore {
       CREATE TABLE IF NOT EXISTS auth (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, jid TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created INTEGER NOT NULL, wa_id TEXT);
-      CREATE TABLE IF NOT EXISTS retry_messages (id TEXT PRIMARY KEY, value TEXT NOT NULL, created INTEGER NOT NULL);
     `);
     this.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");
     this.cleanup();
@@ -49,20 +48,6 @@ export class LocalStore {
   }
   hasSeen(id) { return Boolean(this.db.prepare('SELECT 1 FROM seen WHERE id=?').get(id)); }
   markSeen(id) { this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?,?)').run(id, Date.now()); }
-  markOutgoing(id) { this.markSeen(`outgoing:${id}`); }
-  isOutgoing(id) { return this.hasSeen(`outgoing:${id}`); }
-  retireLegacyRelay() {
-    if (this.authGet('feature:direct-claim')) return;
-    this.transaction(() => {
-      const jobs = this.db.prepare("SELECT id,payload FROM outbox WHERE status IN ('pending','mapping','uncertain','sending')").all();
-      for (const job of jobs) {
-        const context = this.decrypt(job.payload).context;
-        if (context && context.kind !== 'menu' && context.purpose !== 'transaction') this.setStatus(job.id, 'retired');
-      }
-      this.db.prepare('DELETE FROM retry_messages').run();
-      this.authSet('feature:direct-claim', true);
-    });
-  }
   enqueue(id, jid, payload, status = 'pending', waId = null) {
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,jid,payload,status,wa_id,created) VALUES (?,?,?,?,?,?)').run(id, jid, this.encrypt(payload), status, waId, Date.now());
   }
@@ -89,7 +74,7 @@ export class LocalStore {
   queueBroadcast(key, recipients, text, image = null) {
     this.transaction(() => {
       const mediaKey = 'broadcast-image:' + key;
-      if (image && recipients.length && !this.authGet(mediaKey)) this.authSet(mediaKey, image.toString('base64'));
+      if (image && recipients.length && !this.authGet(mediaKey)) this.authSet(mediaKey, typeof image==='string'?{fileId:image}:image.toString('base64'));
       for (const jid of recipients) this.enqueue(`broadcast:${key}:${jid}`, jid, image ? {kind:'broadcast_image',text,mediaKey} : {kind:'text',text}, 'broadcast');
     });
   }
@@ -104,26 +89,14 @@ export class LocalStore {
       return result;
     });
   }
-  saveMessage(id, message) {
-    this.db.prepare('INSERT OR REPLACE INTO retry_messages VALUES (?,?,?)').run(id, this.encrypt(message), Date.now());
-  }
-  getMessage(id) {
-    const row = this.db.prepare('SELECT value FROM retry_messages WHERE id=? AND created>?').get(id, Date.now() - DAY);
-    return row ? this.decrypt(row.value) : undefined;
-  }
+  menuReference(jid,id) {return this.authGet('menu-message:'+jid+':'+id);}
   cleanup() {
     const cutoff = Date.now() - DAY;
-    for(const row of this.db.prepare("SELECT key,value FROM auth WHERE key LIKE 'poll:%'").all()) {
-      const record=this.decrypt(row.value);
-      if(!record.used)continue;
-      if(record.created<Date.now()-30*60000)this.authSet(row.key,null);
-    }
     this.db.prepare("DELETE FROM outbox WHERE created<? AND status!='broadcast'").run(cutoff);
     for (const {key} of this.db.prepare("SELECT key FROM auth WHERE key LIKE 'broadcast-image:%'").all()) {
       const prefix = 'broadcast:' + key.slice('broadcast-image:'.length) + ':';
       if (!this.db.prepare('SELECT 1 FROM outbox WHERE substr(id,1,?)=? LIMIT 1').get(prefix.length,prefix)) this.authSet(key,null);
     }
-    this.db.prepare('DELETE FROM retry_messages WHERE created<?').run(cutoff);
     this.db.prepare('DELETE FROM seen WHERE created<?').run(Date.now() - 7 * DAY);
     this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   }
