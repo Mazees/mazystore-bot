@@ -14,10 +14,10 @@ export class TelegramUpdates {
     if(this.local.hasSeen(seen))return;
     let text=callback?'':message.text || message.caption || '';
     text=entries[text] || text.replace(/^\/(\w+)@[A-Za-z0-9_]+(?=\s|$)/,'/$1');
-    const event={jid:buyer,buyer,id:String(update.update_id),text,profile:{id:String(user.id),name:[user.first_name,user.last_name].filter(Boolean).join(' '),username:user.username || ''},buttonReply:callback?String(callback.data || ''):undefined,cardId:callback?String(message.message_id):undefined,cardKind:message.photo?'photo':'text',quotedId:message.reply_to_message?String(message.reply_to_message.message_id):undefined};
-    const photo=message.photo?.at(-1);
+    const event={jid:buyer,buyer,id:String(update.update_id),text,profile:{id:String(user.id),name:[user.first_name,user.last_name].filter(Boolean).join(' '),username:user.username || ''},buttonReply:callback?String(callback.data || ''):undefined,cardId:callback?String(message.message_id):undefined,cardKind:message.photo?'photo':'text',quotedId:!callback && message.reply_to_message?String(message.reply_to_message.message_id):undefined};
+    const photo=callback?undefined:message.photo?.at(-1);
     if(photo)event.image=async()=>{if(Number(photo.file_size || 0)>this.config.maxImageBytes)throw new Error('Gambar terlalu besar. Maksimal 5 MB.');return photo.file_id;};
-    if(message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
+    if(!callback && message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
     try {
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
