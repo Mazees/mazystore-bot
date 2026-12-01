@@ -40,6 +40,8 @@ Menu utama menetap dalam dua kolom: Katalog, Stok, Pesanan saya, dan Hubungi adm
 
 Kategori diurutkan A–Z. Daftar memakai maksimal 10 pilihan per halaman, tombol nomor maksimal empat per baris, serta Sebelumnya/Berikutnya dan navigasi kembali. Navigasi memperbarui kartu yang sama; notifikasi transaksi membuat pesan baru. Warna tombol mengikuti dukungan aplikasi Telegram. Seluruh teks bawaan tanpa emoji.
 
+Jumlah awal adalah 1. Gunakan tombol - / + atau pilih Masukkan kuantitas custom sebelum mengetik angka di chat. Input custom mengembalikan ringkasan jumlah dan total; order baru dibuat setelah memilih Lanjut bayar. Jumlah dibatasi stok tersedia dan MAX_QUANTITY, dengan pemeriksaan ulang sebelum checkout.
+
 Alur pembelian: kategori → varian → jumlah → QRIS → Sudah Bayar → foto bukti → persetujuan admin. Satu buyer hanya dapat memiliki satu order aktif. Pembayaran mengirim dua pesan: QRIS beserta rincian, lalu kartu tindakan. Bukti diterima admin sebagai satu kartu foto asli dengan rincian dan tombol. Media atau rincian panjang dipisahkan bila melampaui batas caption Telegram, tanpa mengulang isinya.
 
 Buyer dapat membatalkan sebelum pembayaran disetujui. Setelah persetujuan, admin menawarkan refund dengan alasan, buyer menyetujui, lalu admin mengembalikan uang dan menandai refund selesai.

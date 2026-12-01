@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-const mutates = option => ['confirmDelete','cancelBroadcast','retry','toggleTestimonial'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
+const mutates = option => ['quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
 const style = o => /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 
@@ -19,11 +19,19 @@ export class InteractiveMenu {
       const [title,...details]=option.label.split('\n');
       return '['+(index+1)+'] *'+title.replace(/\*/g,'')+'*'+(details.length?'\n'+details.join('\n'):'');
     });
-    const text=[question.trim(),content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*':'',...descriptions,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
+    const text=menu.layout==='quantity'?question.trim():[question.trim(),content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*':'',...descriptions,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
     const keyboard=[];
     for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:'['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
+    if(menu.layout==='quantity') {
+      keyboard.length=0;
+      for(const {option,index} of items) {
+        const row=option.row || 0;
+        if(!keyboard[row])keyboard[row]=[];
+        keyboard[row].push({text:option.label,style:option.type==='quantityCheckout'?'success':'primary',callback_data:'m:'+token+':'+index});
+      }
+    }
     if(link)keyboard.unshift([{text:menu.urlLabel || (/CLAIM/.test(question)?'CLAIM':/HUBUNGI BUYER/.test(question)?'Hubungi buyer':'Hubungi admin'),url:link,style:'success'}]);
     const {question:ignoredQuestion,edit,...reference}=menu;
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.

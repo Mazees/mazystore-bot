@@ -66,14 +66,43 @@ export class BuyerNavigation {
       entries.push({ type: 'home', label: 'Kembali ke katalog' }, { type: 'help', label: 'Hubungi admin' });
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries);
     };
-    const quantity = async state => {
-      const v = (await api.catalog()).variants.find(row => row.id === state.variantId && !row.archived);
-      if ((!v || available(v)<1)) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
-      await save({ stage: 'quantity', variantId: v.id, categoryId: v.category_id, price: v.price, terms: v.terms, deliveryMode: v.delivery_mode || 'manual' });
-      return commands(renderMessage('MAZY STORE · JUMLAH', [
-        v.name + '\nHarga satuan: ' + money(v.price) + '\nDeskripsi:\n' + v.terms,
-        'Masukkan kuantitas 1–' + Math.min(this.config.maxQuantity,available(v)) + '.',
-      ]),[{label:'Kembali ke varian',command:'/kembali'},{label:'Katalog utama',command:'/menu'}]);
+    const quantity = async (state, notice = '', custom = false) => {
+      const catalog = await api.catalog(), v = catalog.variants.find(row => row.id === state.variantId && !row.archived);
+      if (!v || available(v)<1) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
+      const limit = Math.min(this.config.maxQuantity,available(v));
+      const amount = Math.max(1,Math.min(limit,Number.isSafeInteger(state.quantity)?state.quantity:1));
+      const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,quantity:amount,price:v.price,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
+      await save(cart);
+      const entries = custom ? [
+        {type:'quantitySet',quantity:amount,label:'Kembali ke jumlah',row:0},
+        {type:'home',label:'Katalog utama',row:0},
+      ] : [
+        {type:'quantitySet',quantity:Math.max(1,amount-1),label:'-',row:0},
+        {type:'quantitySet',quantity:amount,label:String(amount),row:0},
+        {type:'quantitySet',quantity:Math.min(limit,amount+1),label:'+',row:0},
+        {type:'quantityCustom',label:'Masukkan kuantitas custom',row:1},
+        {type:'quantityCheckout',label:'Lanjut bayar',row:2},
+        {type:'quantityBack',label:'Kembali ke varian',row:3},
+        {type:'home',label:'Katalog utama',row:3},
+      ];
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',layout:'quantity',view:cart,options:entries,edit:message.menuCard,question:renderMessage('MAZY STORE | JUMLAH',[
+        notice,
+        'Produk: '+(catalog.categories.find(cat=>cat.id===v.category_id)?.name || '')+'\nVarian: '+v.name+'\nHarga satuan: '+money(v.price)+'\nJumlah: *'+amount+'*\nTotal: *'+money(v.price*amount)+'*\n'+availability(v),
+        '*Deskripsi*\n'+v.terms,
+        custom?'Ketik kuantitas 1–'+limit+' di chat.':'Atur jumlah dengan tombol - / +, lalu pilih Lanjut bayar. Untuk mengetik jumlah, pilih Masukkan kuantitas custom.',
+      ])});
+    };
+    const checkout = async state => {
+      if(message.repeated)return quantity(state,'Tombol pembayaran ini sudah digunakan. Periksa jumlah sebelum melanjutkan.');
+      const v = (await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
+      if(!v || available(v)<1)return quantity(state);
+      const limit=Math.min(this.config.maxQuantity,available(v));
+      if(!Number.isSafeInteger(state.quantity) || state.quantity<1 || state.quantity>limit)return quantity(state,'Stok atau batas jumlah berubah. Periksa kembali jumlah pesanan.');
+      if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
+      const order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')});
+      await this.transport.payment(c.buyer,order,`${event}:payment`,paymentMenu(order));
+      await say(renderMessage('ORDER BARU',[orderText(order),'Buyer belum diverifikasi membayar.\nReply pesan ini dengan /batal untuk membatalkan.']),this.config.adminId,{...context,orderId:order.id});
+      await save({stage:'ordered'});
     };
     if (message.boundOrderId && ['/done','/batal','/setujui'].includes(command)) {
       if (c.order?.id !== message.boundOrderId) return info('Kartu ini milik pesanan ' + message.boundOrderId + '. Pesanan sudah berubah; gunakan /pesanan untuk melihat status terbaru.');
@@ -140,26 +169,23 @@ export class BuyerNavigation {
     if (command.startsWith('/')) return info('Perintah tersedia:\n/menu: katalog\n/pesanan: status order\n/done: sudah membayar\n/batal: batalkan sebelum pembayaran disetujui\n/setujui: setujui penawaran refund\n/chat: link Telegram admin');
     if (c.session.buyerUiVersion !== 5) return menu();
     const state = c.session;
-    if (!message.menuOption && state.stage === 'quantity' && !c.order) {
-      if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text) < 1 || Number(text) > this.config.maxQuantity) return info(`Masukkan jumlah bulat 1–${this.config.maxQuantity}.\nGunakan menu untuk kembali atau membuka katalog.`);
-      const v = (await api.catalog()).variants.find(row => row.id === state.variantId && !row.archived);
-      if ((!v || available(v)<1)) { await menu(); return info('Varian sedang Kosong.'); }
-      if (v.price !== state.price || v.terms !== state.terms || (v.delivery_mode || 'manual') !== state.deliveryMode) {
-        await quantity(state);
-        return info('Harga atau deskripsi berubah. Masukkan ulang kuantitas untuk menggunakan harga terbaru.');
-      }
-      if(Number(text)>available(v))return info(`Stok tersedia hanya ${available(v)}. Masukkan jumlah lebih kecil.`);
-      const order = await api.createOrder({ key: event, buyer: c.buyer, variantId: v.id, quantity: Number(text), expectedPrice: state.price, expectedTerms: state.terms, expectedDeliveryMode: state.deliveryMode, qrisVersion: createHash('sha256').update(this.config.qris).digest('hex') });
-      await this.transport.payment(c.buyer, order, `${event}:payment`,paymentMenu(order));
-      await say(renderMessage('ORDER BARU', [orderText(order), 'Buyer belum diverifikasi membayar.\nReply pesan ini dengan /batal untuk membatalkan.']), this.config.adminId, { ...context, orderId: order.id });
-      await save({ stage: 'ordered' });
-      return;
+    if (!message.menuOption && ['quantity','quantity_custom'].includes(state.stage) && !c.order) {
+      if(state.stage==='quantity')return quantity(state,'Pilih Masukkan kuantitas custom untuk mengetik jumlah di chat.');
+      const v=(await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
+      if(!v || available(v)<1)return quantity(state);
+      const limit=Math.min(this.config.maxQuantity,available(v));
+      if(!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text)<1 || Number(text)>limit)return quantity(state,'Masukkan angka bulat 1–'+limit+'.',true);
+      return quantity({...state,quantity:Number(text)});
     }
     const option = message.menuOption || (null);
     if (option?.type === 'home') return menu();
     if (option?.type === 'help') return help();
     if (option?.type === 'order') return active();
     if (c.order) return active();
+    if(option?.type==='quantitySet')return quantity({...message.menuView,quantity:option.quantity});
+    if(option?.type==='quantityCustom')return quantity(message.menuView,'',true);
+    if(option?.type==='quantityCheckout')return checkout(message.menuView);
+    if(option?.type==='quantityBack')return variants(message.menuView.categoryId);
     if (option?.type === 'category') return variants(option.id);
     if (option?.type === 'variant') return quantity({ variantId: option.id });
     if (option?.type === 'quantity') return quantity(state);
