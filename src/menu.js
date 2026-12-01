@@ -16,13 +16,16 @@ export class InteractiveMenu {
     const content=items.filter(({option})=>!navigation(option)), nav=items.filter(({option})=>navigation(option));
     const shown=content.slice(page*10,page*10+10), pages=Math.max(1,Math.ceil(content.length/10));
     const descriptions=shown.map(({option},index)=>{
-      const [title,...details]=option.label.split('\n');
+      const [title,...details]=option.label.trim().split('\n').map(line=>line.trim()).filter(Boolean);
       const heading='*['+(index+1)+'] '+title.replace(/\*/g,'')+'*';
       return details.length
         ? ['┌  '+heading,...details.map((line,i)=>(i===details.length-1?'└  ':'│  ')+line)].join('\n')
         : (index===shown.length-1?'└  ':'├  ')+heading;
     });
-    const text=menu.layout==='quantity'?question.trim():[question.trim(),content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────':'',...descriptions,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
+    const listing=descriptions.join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
+    const section=content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────\n'+listing:'';
+    const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
+    const text=body+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
     for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:'['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
