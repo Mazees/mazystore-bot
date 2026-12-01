@@ -43,7 +43,7 @@ export class InteractiveMenu {
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.
     const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null};
     this.local.authSet('menu:'+token,record);
-    const sent=await this.transport.send(jid,{text,image:image || await readFile(new URL('../assets/menu-banner.png',import.meta.url)),assetKey:image?undefined:'menu-banner',markup:{inline_keyboard:keyboard},edit});
+    const sent=await this.transport.send(jid,{text,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey:image || menu.banner === false ? undefined : 'menu-banner',markup:{inline_keyboard:keyboard},edit});
     this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId});
     this.local.authSet('menu-message:'+jid+':'+sent.id,{kind:'menu',menu_token:menu.token || token});
     return {...sent,menuToken:token};

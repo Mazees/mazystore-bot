@@ -33,7 +33,7 @@ export class BuyerNavigation {
     const info = (value, title = 'MAZY STORE · INFO') => commands(renderMessage(title, [value]), [{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'},{label:'Hubungi admin',command:'/chat'}]);
     const help = () => commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
     const commands=(question,entries,orderId=null)=>this.menus.create(message.jid,{buyer:c.buyer,route:'command',question,options:entries,orderId,version:orderId ? c.order?.version : undefined,view:{stage:c.session.stage,categoryId:c.session.categoryId,variantId:c.session.variantId},edit:message.menuCard,page:message.navigationPage});
-    const paymentMenu=o=>({buyer:c.buyer,route:'command',question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah membayar, pilih Sudah Bayar lalu kirim bukti pembayaran.']),options:[{label:'Sudah Bayar',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
+    const paymentMenu=o=>({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah membayar, pilih Sudah Bayar lalu kirim bukti pembayaran.']),options:[{label:'Sudah Bayar',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
     const active = async () => {
       if (!c.order) return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');

@@ -79,7 +79,7 @@ export class Transport {
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
     this.store.transaction(()=>{
     this.store.enqueue(id, jid, { kind: 'qris', total: order.total, caption: renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, pilih Sudah Bayar pada menu lalu kirim foto bukti pembayaran.', '/batal: batalkan pesanan']), context: null });
-      if(menu)this.store.enqueue(`${id}:menu`,jid,{kind:'menu',menu,dependsOn:id});
+      if(menu)this.store.enqueue(`${id}:menu`,jid,{kind:'menu',menu:{...menu,banner:false},dependsOn:id});
     });
   }
   async image(jid, buffer, caption, context = null) {
