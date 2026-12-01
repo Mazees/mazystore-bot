@@ -34,6 +34,8 @@ Impor QRIS sendiri memakai `npm run qris:import -- path/ke/qris.png`. Sesuaikan 
 
 ## Menu dan transaksi
 
+Daftar command didaftarkan otomatis melalui Bot API saat startup, tanpa mengisi satu per satu di BotFather. Ubah daftar di `src/commands.js`, lalu restart bot. Command pengelolaan hanya ditampilkan pada chat ID admin; otorisasi tetap diperiksa oleh handler. Jika admin belum pernah membuka bot ketika startup, kirim `/start` dari akun admin agar daftar khusus admin didaftarkan kembali. Tombol Menu membuka daftar command.
+
 Menu utama menetap dalam dua kolom: Katalog, Stok, Pesanan saya, dan Hubungi admin. `/start` membuka beranda buyer, termasuk ketika dipakai admin untuk mencoba pembelian. `/admin` hanya tersedia untuk ID admin. `/id` menampilkan ID akun pengirim.
 
 Kategori diurutkan A–Z. Daftar memakai maksimal 10 pilihan per halaman, tombol nomor maksimal empat per baris, serta Sebelumnya/Berikutnya dan navigasi kembali. Navigasi memperbarui kartu yang sama; notifikasi transaksi membuat pesan baru. Warna tombol mengikuti dukungan aplikasi Telegram. Seluruh teks bawaan tanpa emoji.

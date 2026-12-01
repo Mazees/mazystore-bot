@@ -1,3 +1,4 @@
+import { registerPublicCommands, registerAdminCommands } from './commands.js';
 import pino from 'pino';
 import { loadConfig } from './config.js';
 import { StoreApi } from './api.js';
@@ -49,5 +50,5 @@ async function shutdown(code=0) {
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
-try {await client.start();transport.attach(client);status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void poll();}
+try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void poll();}
 catch{logger.error('Telegram gagal dimulai. Periksa token BotFather dan koneksi panel.');await shutdown(1);}

@@ -1,3 +1,4 @@
+import { registerAdminCommands } from './commands.js';
 import { Readable } from 'node:stream';
 import { identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
@@ -20,7 +21,10 @@ export class TelegramUpdates {
     try {
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
-        if(text==='/start')await this.transport.keyboard(buyer);
+        if(text==='/start'){
+          if(buyer===this.config.adminId)try{await registerAdminCommands(this.client,buyer);}catch(error){this.report({code:'COMMANDS_REGISTER',status:error.status || 0});}
+          await this.transport.keyboard(buyer);
+        }
         await this.bot.handle(event);
       }
     } catch(error) {
