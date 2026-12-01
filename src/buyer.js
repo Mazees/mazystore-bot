@@ -1,3 +1,4 @@
+import { SocialLinks } from './social-links.js';
 import { available, availability } from './inventory.js';
 import { createHash } from 'node:crypto';
 import { renderMessage } from './ui.js';
@@ -9,7 +10,7 @@ const markUnavailable = (variant,label) => available(variant)>0?label:label.spli
 const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
 
 export class BuyerNavigation {
-  constructor(api, transport, config, local) { this.menus=transport.menus; this.api = api; this.transport = transport; this.config = config; this.adminUsername = config.adminUsername; }
+  constructor(api, transport, config, local) { this.socialLinks = new SocialLinks(local); this.menus=transport.menus; this.api = api; this.transport = transport; this.config = config; this.adminUsername = config.adminUsername; }
 
   async handle(message) {
     let sequence = 0;
@@ -44,7 +45,7 @@ export class BuyerNavigation {
     };
     const options = async (title, sections, state, entries) => {
       await save({ ...state, options: entries });
-      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage});
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',footer:state.stage === 'menu' ? this.socialLinks.footer() : '',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage});
     };
     const menu = async () => {
       const { categories, variants } = await api.catalog();

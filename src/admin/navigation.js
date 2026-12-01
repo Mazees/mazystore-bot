@@ -1,3 +1,4 @@
+import { SocialLinks } from '../social-links.js';
 import { literal } from '../telegram.js';
 import { parseStock, encryptStock, decryptStock, availability } from '../inventory.js';
 import { randomUUID } from 'node:crypto';
@@ -11,14 +12,14 @@ const UI_VERSION = 10;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','deletion','back'];
+const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','deletion','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput']);
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -31,6 +32,7 @@ export class AdminNavigation {
     this.adminUsername = config.adminUsername;
     this.menus=transport.menus; this.reportError = reportError; this.dataKey = config.dataKey;
     this.testimonials = new Testimonials(local, transport);
+    this.socialLinks = new SocialLinks(local);
   }
 
   async unavailable(message) {
@@ -111,6 +113,7 @@ export class AdminNavigation {
         return await this.apply(ctx, child(ctx.state, { pending: { kind:'broadcast',key:ctx.state.draft.key,text,image } }));
       }
       if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui Telegram buyer, bukan bot.');
+      if (ctx.state.screen === 'socialInput' && !message.document) return await this.socialInput(ctx, text);
       if (ctx.state.screen === 'testimonialLink') {
         try {
           await this.testimonials.setChannel(text);
@@ -208,7 +211,28 @@ export class AdminNavigation {
         { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
         { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
         { type: 'go', screen: 'testimonials', label: 'Autotesti saluran' },
+        { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
+    } else if (s.screen === 'socialLinks') {
+      path += ' › Grup & Sosmed';
+      const links = this.socialLinks.list();
+      body = links.length ? 'Judul dan link ditampilkan di bawah katalog.' : 'Belum ada link. Tambahkan grup, saluran, atau media sosial.';
+      list(links, link => link.title, 'socialLink');
+      choices([{type:'go', screen:'socialInput', label:'Tambah link'}]);
+    } else if (s.screen === 'socialLink' || s.screen === 'socialInput') {
+      path += ' › Grup & Sosmed';
+      const link = s.socialId && this.socialLinks.list().find(link => link.id === s.socialId);
+      if (s.socialId && !link) return this.show(ctx, {screen:'socialLinks', back:{screen:'home'}}, 'Link sudah dihapus.');
+      if (s.screen === 'socialLink') {
+        s.linkVersion = link.version;
+        body = '*' + link.title + '*\n' + link.url;
+        choices([{type:'go',screen:'socialInput',socialId:link.id,socialField:'title',linkVersion:link.version,label:'Ubah judul'}, {type:'go',screen:'socialInput',socialId:link.id,socialField:'url',linkVersion:link.version,label:'Ubah link'}, {type:'deleteSocial',label:'Hapus link'}]);
+      } else {
+        path += link ? ' › Ubah ' + (s.socialField === 'title' ? 'judul' : 'link') : ' › Tambah link';
+        s.draft ||= {id:randomUUID()};
+        body = s.socialField === 'url' ? 'Kirim link HTTPS (maksimal 512 karakter).' : 'Ketik judul satu baris (1–80 karakter).';
+        if (s.draft.title) body = 'Judul: ' + s.draft.title + '\n\n' + body;
+      }
     } else if (s.screen === 'testimonials') {
       path += ' › Autotesti saluran';
       const settings = this.testimonials.settings();
@@ -329,13 +353,13 @@ export class AdminNavigation {
       body = jobs.length ? 'Memilih pesan langsung mengirim ulang. Pesan sebelumnya mungkin sudah sampai; periksa chat tujuan dulu.' : 'Tidak ada pengiriman meragukan.';
     }
     if (body === undefined) return this.show(ctx, { screen: 'home' });
-    const input = ['stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
+    const input = ['socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
     {
       if (s.screen !== 'home') menu.push({ type: 'back', label: 'Kembali' }, { type: 'home', label: 'Beranda' });
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {
@@ -343,6 +367,14 @@ export class AdminNavigation {
     if (option.type === 'confirmDelete') {
       ctx.state = s.deletion.origin;
       return this.select(ctx, {...s.deletion.option, confirmed:true, items:s.deletion.items}, event);
+    }
+    if (option.type === 'socialLink') return this.show(ctx, child(s, {screen:'socialLink',socialId:option.id}));
+    if (option.type === 'deleteSocial') {
+      const link = this.socialLinks.list().find(link => link.id === s.socialId);
+      if (!link || link.version !== s.linkVersion) return this.show(ctx, {screen:'socialLinks',back:{screen:'home'}}, 'Link sudah berubah atau dihapus.');
+      if (!option.confirmed) return this.show(ctx, child(s, {screen:'confirmDelete',deletion:{option,origin:menuView(s),summary:'Hapus link: ' + link.title + '\n' + link.url}}));
+      this.socialLinks.remove(link.id, s.linkVersion);
+      return this.show(ctx, {screen:'socialLinks',back:{screen:'home'}}, 'Link dihapus.');
     }
     if (!option.confirmed && (['deleteCategory','deleteStock','deleteAllStock'].includes(option.type) || option.type === 'variantAction' && option.id === 'delete')) {
       let summary, items;
@@ -431,6 +463,19 @@ export class AdminNavigation {
       if (!job) return this.show(ctx, location(s), 'Pesan tidak lagi berada dalam daftar ini.');
       return this.apply(ctx, child(s, { pending: { kind: 'retry', ...job } }));
     }
+  }
+
+  async socialInput(ctx, text) {
+    const s = ctx.state;
+    try {
+      if (!s.socialId && s.socialField !== 'url') {
+        return this.show(ctx, {...location(s),socialField:'url',draft:{...s.draft,title:this.socialLinks.title(text)}});
+      }
+      const current = s.socialId && this.socialLinks.list().find(link => link.id === s.socialId);
+      if (s.socialId && (!current || current.version !== s.linkVersion)) return this.show(ctx,{screen:'socialLinks',back:{screen:'home'}},'Link sudah berubah atau dihapus.');
+      const entry = current ? this.socialLinks.save({...current,[s.socialField]:text}) : this.socialLinks.save({...s.draft,url:text});
+      return this.show(ctx,{screen:'socialLink',socialId:entry.id,back:{screen:'socialLinks',back:{screen:'home'}}},'Link tersimpan.');
+    } catch (error) { return this.show(ctx, location(s), error.message); }
   }
 
   async stockInput(ctx,text,event) {

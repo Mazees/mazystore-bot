@@ -8,7 +8,7 @@ const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger')
 export class InteractiveMenu {
   constructor(local, transport) {this.local=local;this.transport=transport;}
   async create(jid, menu, image = null) {
-    const link=menu.url || menu.question.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0];
+    const link=menu.url || (!menu.keepLinks && menu.question.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0]);
     const question=link?menu.question.replace(link,'').trim():menu.question;
     const token=randomBytes(16).toString('hex');
     const page=Math.max(0,Math.min(menu.page || 0,Math.max(0,Math.ceil(menu.options.filter(o=>!navigation(o)).length/10)-1)));
@@ -25,7 +25,7 @@ export class InteractiveMenu {
     const listing=descriptions.join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
     const section=content.length?(menu.route==='buyer'?listing:'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────\n'+listing):'';
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
-    const text=body+'\n\n━━━━━━━━━━━━━━━━━━━━';
+    const text=[body,menu.footer].filter(Boolean).join('\n\n')+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
     for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:'['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
@@ -39,7 +39,7 @@ export class InteractiveMenu {
       }
     }
     if(link)keyboard.unshift([{text:menu.urlLabel || (/CLAIM/.test(question)?'CLAIM':/HUBUNGI BUYER/.test(question)?'Hubungi buyer':'Hubungi admin'),url:link,style:'success'}]);
-    const {question:ignoredQuestion,edit,...reference}=menu;
+    const {question:ignoredQuestion,footer:ignoredFooter,edit,...reference}=menu;
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.
     const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null};
     this.local.authSet('menu:'+token,record);
