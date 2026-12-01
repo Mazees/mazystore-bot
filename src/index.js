@@ -23,7 +23,10 @@ if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT tidak valid
 const server=createApp(status).listen(port,process.env.HOST || '0.0.0.0',()=>logger.info({port},'Express aktif'));
 server.on('error',()=>{logger.error('Express gagal memakai PORT.');void shutdown(1);});
 async function probe(){try{await api.health();status.database=true;}catch{status.database=false;}}
-const timers=[setInterval(()=>{void transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));},2000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
+const flush=()=>status.stopping?Promise.resolve():transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));
+let flushScheduled=false;
+local.onEnqueue=()=>{if(flushScheduled || status.stopping)return;flushScheduled=true;setImmediate(()=>{flushScheduled=false;void flush();});};
+const timers=[setInterval(()=>{void flush();},2000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
 let polling=false,closing=false;
 async function poll() {
   polling=true;

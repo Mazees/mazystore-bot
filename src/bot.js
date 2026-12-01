@@ -33,6 +33,6 @@ export class StoreBot {
     }
     const buyerEntry=['/start','/menu','/stok','/pesanan','/chat'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
-    return this.buyer.handle(message);
+    return this.buyer.handle({...message,customer:owner});
   }
 }

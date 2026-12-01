@@ -7,7 +7,8 @@ export class TelegramUpdates {
   constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});}
   async handle(update) {
     const callback=update.callback_query,message=callback?.message || update.message;
-    if(callback)try{await this.client.call('answerCallbackQuery',{callback_query_id:callback.id});}catch{/* Acknowledge expired callbacks without changing their authorization. */}
+    // Acknowledgement must not hold the action behind a slow Telegram response.
+    if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
     const user=callback?.from || message?.from;
     if(!message || message.chat?.type!=='private' || !user || user.is_bot || String(message.chat.id)!==String(user.id))return;
     const buyer=identity(user.id),seen='telegram:update:'+update.update_id;

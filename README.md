@@ -72,6 +72,8 @@ Posting memakai `assets/testimoni.png`, snapshot order Selesai, identitas buyer 
 
 ## Operasional dan backup
 
+Pesan transaksi yang baru masuk antrean langsung memicu pengiriman; timer dua detik hanya sebagai pemeriksaan pemulihan. Pembacaan pelanggan digabung menjadi satu batch REST dan penyimpanan sesi memakai satu upsert agar navigasi tidak menunggu request D1 berulang. Pengakuan callback Telegram berjalan tanpa menahan tindakan menu.
+
 Bot memakai long polling dan menyimpan offset update setelah penanganan selesai. Hanya jalankan satu proses untuk satu token; error 409 mengindikasikan proses lain sedang polling. Express memakai PORT/SERVER_PORT panel. `/healthz` memeriksa proses; `/readyz` memakai status Telegram serta hasil probe D1 terakhir, tanpa query tambahan per request.
 
 Direktori default Telegram adalah `data/telegram`. Jangan menyalin bot.sqlite WA ke sana. Cadangkan direktori tersebut dan DATA_KEY secara terpisah. `npm run backup` membuat backup SQLite Telegram; perintah itu tidak mengekspor D1. Konfigurasi Wrangler lokal dan `.env` diabaikan Git.

@@ -15,7 +15,7 @@ export class BuyerNavigation {
     const api = this.api;
     const event = message.actionKey || `${message.jid}:${message.id}`;
     const say = (text, jid = message.jid, context = null) => this.transport.text(jid, text, `${event}:${sequence++}`, context);
-    const c = await api.customer(message.buyer);
+    const c = message.customer || await api.customer(message.buyer);
     if(message.profile)c.session.profile=message.profile;
     if (c.session.chat !== undefined || c.session.chatOrderId !== undefined) {
       const { chat, chatOrderId, ...state } = c.session;

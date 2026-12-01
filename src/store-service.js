@@ -12,10 +12,13 @@ const sql = (db, query, ...args) => db.prepare(query).bind(...args);
 async function customer(db, buyer) {
   if (!isBuyer(buyer)) fail(400, 'Identitas buyer tidak valid.');
   const conversation = `C${(await hash(buyer)).slice(0, 16).toUpperCase()}`;
-  await sql(db, 'INSERT OR IGNORE INTO customers(buyer,conversation_id) VALUES (?,?)', buyer, conversation).run();
-  const row = await sql(db, 'SELECT * FROM customers WHERE buyer=?', buyer).first();
-  const order = await sql(db, "SELECT * FROM orders WHERE buyer=? AND status NOT IN ('completed','cancelled','refunded')", buyer).first();
-  return { ...row, session: JSON.parse(row.session), order };
+  const [,customers,orders] = await db.batch([
+    sql(db, 'INSERT OR IGNORE INTO customers(buyer,conversation_id) VALUES (?,?)', buyer, conversation),
+    sql(db, 'SELECT * FROM customers WHERE buyer=?', buyer),
+    sql(db, "SELECT * FROM orders WHERE buyer=? AND status NOT IN ('completed','cancelled','refunded')", buyer),
+  ]);
+  const row=customers.results[0];
+  return { ...row, session: JSON.parse(row.session), order:orders.results[0] || null };
 }
 
 async function bodyOf(request, limit = 16000) {
@@ -114,12 +117,13 @@ export async function storeRequest(db, pathName, method, body) {
     return sql(db, 'SELECT * FROM categories WHERE id=?', categoryId).first();
   }
   if (resource === 'customers' && id) {
-    const row = await customer(db, id);
-    if (method === 'GET' && !sub) return row;
+    if (method === 'GET' && !sub) return customer(db,id);
     if (method === 'PUT' && sub === 'session') {
       const state = await bodyOf(request,524288);
       if (!state || typeof state !== 'object' || Array.isArray(state) || JSON.stringify(state).length > 524288) fail(400, 'Sesi tidak valid.');
-      await sql(db, 'UPDATE customers SET session=? WHERE buyer=?', JSON.stringify(state), id).run();
+      if(!isBuyer(id))fail(400,'Identitas buyer tidak valid.');
+      const conversation=`C${(await hash(id)).slice(0,16).toUpperCase()}`;
+      await sql(db,'INSERT INTO customers(buyer,conversation_id,session) VALUES (?,?,?) ON CONFLICT(buyer) DO UPDATE SET session=excluded.session',id,conversation,JSON.stringify(state)).run();
       return { ok: true };
     }
   }

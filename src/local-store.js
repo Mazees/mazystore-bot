@@ -49,7 +49,8 @@ export class LocalStore {
   hasSeen(id) { return Boolean(this.db.prepare('SELECT 1 FROM seen WHERE id=?').get(id)); }
   markSeen(id) { this.db.prepare('INSERT OR IGNORE INTO seen VALUES (?,?)').run(id, Date.now()); }
   enqueue(id, jid, payload, status = 'pending', waId = null) {
-    this.db.prepare('INSERT OR IGNORE INTO outbox(id,jid,payload,status,wa_id,created) VALUES (?,?,?,?,?,?)').run(id, jid, this.encrypt(payload), status, waId, Date.now());
+    const inserted=this.db.prepare('INSERT OR IGNORE INTO outbox(id,jid,payload,status,wa_id,created) VALUES (?,?,?,?,?,?)').run(id, jid, this.encrypt(payload), status, waId, Date.now());
+    if(inserted.changes)this.onEnqueue?.();
   }
   next(status = 'pending') {
     const row = this.db.prepare('SELECT * FROM outbox WHERE status=? ORDER BY created,rowid LIMIT 1').get(status);
