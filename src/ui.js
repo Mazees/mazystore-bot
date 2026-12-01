@@ -3,7 +3,8 @@ const bold = value => `*${clean(value).replace(/\*/g, '')}*`;
 
 export function renderMessage(title, sections = []) {
   const body = sections.filter(value => value !== undefined && value !== null).map(clean).filter(Boolean);
-  return bold(clean(title).replaceAll(' · ', ' | ')) + (body.length ? '\n\n' + body.join('\n\n────────────────────\n\n') : '');
+  const header = '┏━━━━━━━━━━━━━━━━━━━\n┃  ' + bold(clean(title).replaceAll(' · ', ' | ')) + '\n┗━━━━━━━━━━━━━━━━━━━';
+  return header + (body.length ? '\n\n' + body.join('\n\n────────────────────\n\n') : '');
 }
 
 // Preserve links and protected credential blocks when splitting Telegram text.

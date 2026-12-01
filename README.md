@@ -38,7 +38,7 @@ Daftar command didaftarkan otomatis melalui Bot API saat startup, tanpa mengisi 
 
 Menu utama menetap dalam dua kolom: Katalog, Stok, Pesanan saya, dan Hubungi admin. `/start` membuka beranda buyer, termasuk ketika dipakai admin untuk mencoba pembelian. `/admin` hanya tersedia untuk ID admin. `/id` menampilkan ID akun pengirim.
 
-Kategori diurutkan A–Z. Daftar memakai maksimal 10 pilihan per halaman, tombol nomor maksimal empat per baris, serta Sebelumnya/Berikutnya dan navigasi kembali. Navigasi memperbarui kartu yang sama; notifikasi transaksi membuat pesan baru. Warna tombol mengikuti dukungan aplikasi Telegram. Seluruh teks bawaan tanpa emoji.
+Kategori diurutkan A–Z. Daftar memakai maksimal 10 pilihan per halaman, tombol nomor maksimal empat per baris, serta Sebelumnya/Berikutnya dan navigasi kembali. Navigasi memperbarui kartu yang sama; notifikasi transaksi membuat pesan baru. Warna tombol mengikuti dukungan aplikasi Telegram. Header memakai garis atas, kiri, dan bawah tanpa sisi kanan; daftar produk dan pilihan memakai blok ┌ / │ / └ atau cabang ├ / └. Teks judul tetap tebal dengan rincian regular, tanpa monospace pada menu. Seluruh teks bawaan tanpa emoji.
 
 Jumlah awal adalah 1. Gunakan tombol - / + atau pilih Masukkan kuantitas custom sebelum mengetik angka di chat. Input custom mengembalikan ringkasan jumlah dan total; order baru dibuat setelah memilih Lanjut bayar. Jumlah dibatasi stok tersedia dan MAX_QUANTITY, dengan pemeriksaan ulang sebelum checkout.
 
