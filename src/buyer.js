@@ -49,13 +49,12 @@ export class BuyerNavigation {
       const { categories, variants } = await api.catalog();
       const entries = categories.map(cat => {
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
-        const ready = rows.filter(v => available(v)>0);
-        const prices = ready.length > 2 ? `Mulai ${money(Math.min(...ready.map(v => v.price)))}` : ready.map(v => `${v.name} · ${money(v.price)}${v.delivery_mode === 'auto' ? ` · ${availability(v)}` : ''}`).join('\n');
+        const prices = rows.map(v => `${v.name} · *${money(v.price)}*${v.delivery_mode === 'auto' ? ` · ${availability(v)}` : !v.ready ? ' · Kosong' : ''}`).join('\n');
         return { type: 'category', id: cat.id, button: 'Katalog', label: `${cat.name}\n${prices || 'Belum tersedia'}` };
       });
       if (!entries.length) entries.push({type:'home',label:'Belum ada produk',button:'Katalog'});
 
-      return options('MAZY STORE · MENU', ['*KATALOG PRODUK DIGITAL & AI*'], { stage: 'menu' }, entries);
+      return options('MAZY STORE | KATALOG', [categories.length?'Pilih produk yang ingin kamu pesan.\n────────────────────':'Belum ada produk.'], { stage: 'menu' }, entries);
     };
     const variants = async (categoryId) => {
       const catalog = await api.catalog();

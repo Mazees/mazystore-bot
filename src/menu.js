@@ -23,7 +23,7 @@ export class InteractiveMenu {
         : (index===shown.length-1?'└  ':'├  ')+heading;
     });
     const listing=descriptions.join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
-    const section=content.length?'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────\n'+listing:'';
+    const section=content.length?(menu.route==='buyer'?listing:'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────\n'+listing):'';
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
     const text=body+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
