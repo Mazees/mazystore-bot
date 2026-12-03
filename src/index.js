@@ -26,7 +26,7 @@ async function probe(){try{await api.health();status.database=true;}catch{status
 const flush=()=>status.stopping?Promise.resolve():transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));
 let flushScheduled=false;
 local.onEnqueue=()=>{if(flushScheduled || status.stopping)return;flushScheduled=true;setImmediate(()=>{flushScheduled=false;void flush();});};
-const timers=[setInterval(()=>{void flush();},2000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
+const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
 let polling=false,closing=false;
 async function poll() {
   polling=true;

@@ -96,7 +96,7 @@ export class Transport {
     try {
       let job;
       while (this.client && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
-        if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 5000;
+        if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 100;
         if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
         let content;
         try {
