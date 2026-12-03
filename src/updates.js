@@ -1,18 +1,22 @@
+import { JoinChannel } from './join-channel.js';
 import { registerAdminCommands } from './commands.js';
 import { Readable } from 'node:stream';
 import { identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
 const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat'};
 export class TelegramUpdates {
-  constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});}
+  constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});this.joinChannel=new JoinChannel(client,local,transport,config);}
   async handle(update) {
-    const callback=update.callback_query,message=callback?.message || update.message;
+    let callback=update.callback_query,message=callback?.message || update.message;
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
     const user=callback?.from || message?.from;
     if(!message || message.chat?.type!=='private' || !user || user.is_bot || String(message.chat.id)!==String(user.id))return;
     const buyer=identity(user.id),seen='telegram:update:'+update.update_id;
     if(this.local.hasSeen(seen))return;
+    const allowed = await this.joinChannel.check(update,buyer);
+    if (!allowed) { this.local.markSeen(seen); return; }
+    update = allowed; callback = update.callback_query; message = callback?.message || update.message;
     let text=callback?'':message.text || message.caption || '';
     text=entries[text] || text.replace(/^\/(\w+)@[A-Za-z0-9_]+(?=\s|$)/,'/$1');
     const event={jid:buyer,buyer,id:String(update.update_id),text,profile:{id:String(user.id),name:[user.first_name,user.last_name].filter(Boolean).join(' '),username:user.username || ''},buttonReply:callback?String(callback.data || ''):undefined,cardId:callback?String(message.message_id):undefined,cardKind:message.photo?'photo':'text',quotedId:!callback && message.reply_to_message?String(message.reply_to_message.message_id):undefined};

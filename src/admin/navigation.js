@@ -118,7 +118,7 @@ export class AdminNavigation {
         try {
           await this.testimonials.setChannel(text);
         } catch (error) { return await this.show(ctx, ctx.state, error.message); }
-        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Saluran tersimpan.');
+        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Channel tersimpan. Pengguna wajib join sebelum menggunakan bot.');
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
@@ -210,7 +210,7 @@ export class AdminNavigation {
         { type: 'go', screen: 'categories', label: 'Kelola katalog' },
         { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
         { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
-        { type: 'go', screen: 'testimonials', label: 'Autotesti saluran' },
+        { type: 'go', screen: 'testimonials', label: 'Konfigurasi Channel' },
         { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
     } else if (s.screen === 'socialLinks') {
@@ -234,13 +234,13 @@ export class AdminNavigation {
         if (s.draft.title) body = 'Judul: ' + s.draft.title + '\n\n' + body;
       }
     } else if (s.screen === 'testimonials') {
-      path += ' › Autotesti saluran';
+      path += ' › Konfigurasi Channel';
       const settings = this.testimonials.settings();
-      body = `Status: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\nSaluran: ${settings.name || 'Belum diatur'}${settings.link ? `\n${settings.link}` : ''}\n\nPosting gambar dan caption langsung saat order Selesai. Tidak memakai antrean. Posting manual juga memerlukan fitur Aktif.`;
-      choices([{ type: 'go', screen: 'testimonialLink', label: settings.channelId ? 'Ubah saluran' : 'Atur saluran' }, { type: 'toggleTestimonial', enabled: !settings.enabled, label: settings.enabled ? 'Nonaktifkan' : 'Aktifkan' }]);
+      body = `Channel: ${settings.name || 'Belum diatur'}${settings.link ? `\n${settings.link}` : ''}\nWajib join: ${settings.channelId ? 'Aktif' : 'Belum diatur'}\nAutotesti: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\n\nPengguna wajib bergabung sebelum menggunakan bot. Admin tetap dapat mengubah konfigurasi. Autotesti memposting saat order Selesai.`;
+      choices([{ type: 'go', screen: 'testimonialLink', label: settings.channelId ? 'Ubah channel' : 'Atur channel' }, { type: 'toggleTestimonial', enabled: !settings.enabled, label: settings.enabled ? 'Nonaktifkan autotesti' : 'Aktifkan autotesti' }]);
     } else if (s.screen === 'testimonialLink') {
-      path += ' › Autotesti › Atur saluran';
-      body = 'Kirim @username, https://t.me/username, atau ID channel privat -100...\nBot wajib admin channel dengan izin mengirim posting. Pengaturan disimpan setelah izin diperiksa.';
+      path += ' › Konfigurasi Channel › Atur channel';
+      body = 'Kirim @username, https://t.me/username, atau ID channel privat -100...\nBot wajib admin channel dengan izin mengirim posting. Untuk channel privat, beri izin mengundang pengguna. Wajib join berlaku setelah channel tersimpan.';
     } else if (s.screen === 'broadcast') {
       path += ' › Broadcast';
       const counts = this.local.broadcastSummary();
@@ -359,7 +359,7 @@ export class AdminNavigation {
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {

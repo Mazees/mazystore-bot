@@ -15,13 +15,19 @@ export class Testimonials {
     catch(error){throw Object.assign(new Error('Izin channel belum dapat diperiksa.'),{accessDenied:error.status===403});}
     if(!['administrator','creator','member','restricted','left','kicked'].includes(member.status) || member.status==='administrator' && typeof member.can_post_messages!=='boolean')throw new Error('Izin posting channel belum dapat dipastikan.');
     if(!['administrator','creator'].includes(member.status) || member.status==='administrator' && !member.can_post_messages)throw Object.assign(new Error('Bot harus menjadi admin channel dengan izin mengirim posting.'),{accessDenied:true});
-    return{id:String(chat.id),name:chat.title || 'Channel Telegram',link:chat.username?'https://t.me/'+chat.username:''};
+    return{id:String(chat.id),name:chat.title || 'Channel Telegram',link:chat.username?'https://t.me/'+chat.username:chat.invite_link || ''};
   }
   async setChannel(input) {
     let key=input.trim();
     if(/^https:\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{4,31}\/?$/.test(key))key='@'+new URL(key).pathname.replaceAll('/','');
     if(!/^@[A-Za-z][A-Za-z0-9_]{4,31}$/.test(key) && !/^-100\d+$/.test(key))throw new Error('Kirim @username, https://t.me/username, atau ID channel privat -100...');
-    const channel=await this.access(key),settings={...channel,channelId:channel.id,enabled:this.settings().enabled};
+    const channel=await this.access(key);
+    if (!channel.link) {
+      try { channel.link = (await this.transport.client.call('createChatInviteLink',{chat_id:channel.id,name:'Mazy Store Join'})).invite_link; }
+      catch { throw new Error('Channel privat memerlukan link undangan. Beri bot izin mengundang pengguna, lalu atur ulang channel.'); }
+      if (!channel.link) throw new Error('Link undangan channel belum dapat dipastikan. Pengaturan tidak diubah.');
+    }
+    const settings={...channel,channelId:channel.id,enabled:this.settings().enabled};
     this.store.authSet(SETTINGS_KEY,settings);return settings;
   }
   async setEnabled(enabled) {
