@@ -34,7 +34,7 @@ export class JoinChannel {
     pending ||= {buyer,update};
     this.local.authSet(key, pending);
     const sent = await this.transport.send(buyer, {
-      text:'Join Channel Dibawah Terlebih Dahulu\n\n' + (notice || 'Setelah bergabung, klik Coba Lagi untuk melanjutkan command sebelumnya.'),
+      text:'Join Channel Dibawah Terlebih Dahulu\n\n' + (notice || 'Setelah bergabung, klik Coba Lagi untuk melanjutkan aktivitas.'),
       markup:{inline_keyboard:[...(settings.link ? [[{text:'Join Channel',url:settings.link,style:'primary'}]] : []),[{text:'Coba Lagi',callback_data:'join:' + token,style:'success'}]]},
       ...(retry && pending.messageId ? {edit:{id:pending.messageId,kind:'text'}} : {}),
     });
