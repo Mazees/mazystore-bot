@@ -1,3 +1,4 @@
+import { Promotions } from '../promotions.js';
 import { SocialLinks } from '../social-links.js';
 import { literal } from '../telegram.js';
 import { parseStock, encryptStock, decryptStock, availability } from '../inventory.js';
@@ -12,14 +13,14 @@ const UI_VERSION = 10;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','deletion','back'];
+const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','promotionId','deletion','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription']);
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','promotionId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -33,6 +34,7 @@ export class AdminNavigation {
     this.menus=transport.menus; this.reportError = reportError; this.dataKey = config.dataKey;
     this.testimonials = new Testimonials(local, transport);
     this.socialLinks = new SocialLinks(local);
+    this.promotions = new Promotions(api,local,transport);
   }
 
   async unavailable(message) {
@@ -112,6 +114,7 @@ export class AdminNavigation {
         catch (error) { return await this.show(ctx, ctx.state, error.message?.startsWith('Gambar terlalu besar') ? error.message : 'Gambar belum berhasil diunduh. Kirim ulang foto untuk broadcast.'); }
         return await this.apply(ctx, child(ctx.state, { pending: { kind:'broadcast',key:ctx.state.draft.key,text,image } }));
       }
+      if (['promotionImage','promotionDescription'].includes(ctx.state.screen)) return await this.promotionInput(ctx,text);
       if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui Telegram buyer, bukan bot.');
       if (ctx.state.screen === 'socialInput' && !message.document) return await this.socialInput(ctx, text);
       if (ctx.state.screen === 'testimonialLink') {
@@ -305,7 +308,7 @@ export class AdminNavigation {
         const rows = variants.filter(v => v.category_id === s.categoryId && !v.archived);
         list(rows, v => `${v.name} · ${money(v.price)}\nStatus: ${availability(v)}`, 'variant');
         body = rows.length ? '' : 'Belum ada varian.';
-        choices([{ type: 'addVariant', label: 'Tambah varian' }, { type: 'renameCategory', label: 'Ubah nama katalog' }, { type: 'deleteCategory', label: 'Hapus katalog' }]);
+        choices([{type:'promoteCategory',label:'Promosikan katalog'}, { type: 'addVariant', label: 'Tambah varian' }, { type: 'renameCategory', label: 'Ubah nama katalog' }, { type: 'deleteCategory', label: 'Hapus katalog' }]);
       } else {
         const variant = variants.find(v => v.id === s.variantId);
         if (!variant) throw Object.assign(new Error('Varian tidak ditemukan.'), { status: 404 });
@@ -340,6 +343,20 @@ export class AdminNavigation {
     } else if (s.screen === 'add') {
       path += ' › Katalog › Tambah varian';
       body = { name: 'Langkah 1/3\nKetik nama varian (maksimal 120 karakter).', price: `Langkah 2/3\nNama: ${s.draft.name}\n\nKetik harga dalam rupiah, angka saja.`, terms: `Langkah 3/3\n${s.draft.name} · ${money(s.draft.price)}\n\nKetik deskripsi (maksimal 2000 karakter).` }[s.step];
+    } else if (s.screen.startsWith('promotion')) {
+      path += ' › Katalog › Promosikan katalog';
+      let draft;
+      try { draft=this.promotions.get(s.promotionId,ctx.owner.buyer); }
+      catch(error){return this.show(ctx,{screen:'variants',categoryId:s.categoryId,back:{screen:'categories'}},error.message);}
+      if(draft.sent)return this.show(ctx,{screen:'variants',categoryId:draft.categoryId,back:{screen:'categories'}},'Promosi ini sudah masuk antrean.');
+      if(s.screen==='promotionImage')body='Kirim gambar untuk promosi ini sebagai foto, maksimal 5 MB. Caption foto tidak digunakan.';
+      else if(s.screen==='promotionDescription') {
+        body='Ketik deskripsi tambahan maksimal 500 karakter. Teks akan ditampilkan di bawah daftar varian, atau pilih Lewati.';
+        choices([{type:'skipPromotionDescription',label:'Lewati'}]);
+      } else {
+        body='Pratinjau ditampilkan pada foto. Pilih tujuan pengiriman.';
+        choices([{type:'sendPromotion',previewKey:draft.previewKey,destination:'channel',label:'Kirim ke saluran'},{type:'sendPromotion',previewKey:draft.previewKey,destination:'buyers',label:'Broadcast pelanggan'},{type:'sendPromotion',previewKey:draft.previewKey,destination:'both',label:'Kirim ke keduanya'}]);
+      }
     } else if (s.screen === 'system') {
       path += ' › Status bot & pengiriman';
       await this.api.adminSummary();
@@ -353,17 +370,35 @@ export class AdminNavigation {
       body = jobs.length ? 'Memilih pesan langsung mengirim ulang. Pesan sebelumnya mungkin sudah sampai; periksa chat tujuan dulu.' : 'Tidak ada pengiriman meragukan.';
     }
     if (body === undefined) return this.show(ctx, { screen: 'home' });
-    const input = ['socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
+    const input = ['promotionImage','promotionDescription','socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
     {
       if (s.screen !== 'home') menu.push({ type: 'back', label: 'Kembali' }, { type: 'home', label: 'Beranda' });
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:ctx.message.menuCard,page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion'),page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {
     const s = ctx.state;
+    if (option.type==='promoteCategory') {
+      try { await this.promotions.content({categoryId:s.categoryId,description:''}); }
+      catch(error){return this.show(ctx,location(s),error.message);}
+      const draft=this.promotions.begin(s.categoryId,ctx.owner.buyer);
+      return this.show(ctx,child(s,{screen:'promotionImage',categoryId:s.categoryId,promotionId:draft.id}));
+    }
+    if (s.promotionId && ['back','home'].includes(option.type)) {
+      try{this.promotions.cancel(s.promotionId,ctx.owner.buyer);}catch{}
+      return this.show(ctx,option.type==='home'?{screen:'home'}:{screen:'variants',categoryId:s.categoryId,back:{screen:'categories'}});
+    }
+    if(option.type==='skipPromotionDescription')return this.promotionPreview(ctx);
+    if(option.type==='sendPromotion') {
+      try {
+        const result=await this.promotions.send(s.promotionId,ctx.owner.buyer,option.destination,()=>this.recipients(),option.previewKey);
+        if(result.changed)return this.promotionPreview(ctx,'Data katalog berubah. Periksa pratinjau terbaru dan pilih tujuan kembali.');
+        return this.show(ctx,{screen:'variants',categoryId:s.categoryId,back:{screen:'categories'}},result.repeated?'Promosi ini sudah masuk antrean.':'Promosi untuk ' + result.count + ' tujuan masuk antrean.');
+      } catch(error) {return this.show(ctx,location(s),error.message);}
+    }
     if (option.type === 'confirmDelete') {
       ctx.state = s.deletion.origin;
       return this.select(ctx, {...s.deletion.option, confirmed:true, items:s.deletion.items}, event);
@@ -463,6 +498,30 @@ export class AdminNavigation {
       if (!job) return this.show(ctx, location(s), 'Pesan tidak lagi berada dalam daftar ini.');
       return this.apply(ctx, child(s, { pending: { kind: 'retry', ...job } }));
     }
+  }
+
+  async promotionInput(ctx,text) {
+    const s=ctx.state;
+    try {
+      const draft=this.promotions.get(s.promotionId,ctx.owner.buyer);
+      if(draft.sent)throw new Error('Promosi ini sudah dikirim. Buat promosi baru.');
+      if(s.screen==='promotionImage') {
+        if(!ctx.message.image || ctx.message.document)throw new Error('Kirim gambar sebagai foto, maksimal 5 MB.');
+        const image=await ctx.message.image();
+        this.promotions.save({...draft,image,step:'description'});
+        return this.show(ctx,{...location(s),screen:'promotionDescription'});
+      }
+      if(ctx.message.image || ctx.message.document || !text || text.length>500)throw new Error('Ketik deskripsi 1–500 karakter atau pilih Lewati.');
+      this.promotions.save({...draft,description:text});
+      return this.promotionPreview(ctx);
+    }catch(error){return this.show(ctx,location(s),error.message);}
+  }
+
+  async promotionPreview(ctx,notice='') {
+    try {
+      await this.promotions.preview(ctx.state.promotionId,ctx.owner.buyer);
+      return this.show(ctx,{...location(ctx.state),screen:'promotionPreview'},notice);
+    }catch(error){return this.show(ctx,location(ctx.state),error.message);}
   }
 
   async socialInput(ctx, text) {

@@ -103,10 +103,10 @@ export class Transport {
           if (job.payload.kind === 'broadcast_image') {
             const image = this.store.authGet(job.payload.mediaKey);
             if (!image) throw new Error('Gambar broadcast tidak tersedia.');
-            content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey};
+            content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey,markup:job.payload.markup};
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
-            : { text: job.payload.text,plain:job.payload.kind==='delivery' };
+            : { text: job.payload.text,plain:job.payload.kind==='delivery',markup:job.payload.markup };
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {

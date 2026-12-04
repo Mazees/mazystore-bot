@@ -72,11 +72,12 @@ export class LocalStore {
   broadcastSummary() {
     return this.db.prepare("SELECT COALESCE(SUM(status='broadcast'),0) AS pending,COALESCE(SUM(status='sent'),0) AS sent,COALESCE(SUM(status='uncertain'),0) AS uncertain FROM outbox WHERE id LIKE 'broadcast:%'").get();
   }
-  queueBroadcast(key, recipients, text, image = null) {
+  queueBroadcast(key, recipients, text, image = null, options = {}) {
     this.transaction(() => {
       const mediaKey = 'broadcast-image:' + key;
       if (image && recipients.length && !this.authGet(mediaKey)) this.authSet(mediaKey, typeof image==='string'?{fileId:image}:image.toString('base64'));
-      for (const jid of recipients) this.enqueue(`broadcast:${key}:${jid}`, jid, image ? {kind:'broadcast_image',text,mediaKey} : {kind:'text',text}, 'broadcast');
+      for (const jid of recipients) this.enqueue(`broadcast:${key}:${jid}`, jid, image ? {kind:'broadcast_image',text,mediaKey,...(options.markup ? {markup:options.markup} : {})} : {kind:'text',text,...(options.markup ? {markup:options.markup} : {})}, 'broadcast');
+      if(options.receipt)this.authSet(options.receipt.key,options.receipt.value);
     });
   }
   cancelBroadcast() { return this.db.prepare("UPDATE outbox SET status='cancelled' WHERE status='broadcast'").run().changes; }

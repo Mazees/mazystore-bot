@@ -111,6 +111,10 @@ export class BuyerNavigation {
       if (message.boundVersion !== undefined && c.order.version !== message.boundVersion) return active();
     }
     if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
+    if (command === '/start' && /^\/start\s+katalog_[1-9]\d*$/.test(text)) {
+      const categoryId=Number(text.split('katalog_')[1]);
+      if(Number.isSafeInteger(categoryId))return variants(categoryId);
+    }
     if (command === '/menu' || command === '/start') return menu();
     if (command === '/pesanan') return active();
     if (command === '/chat') return help();

@@ -26,7 +26,7 @@ export class TelegramUpdates {
     try {
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
-        if(text==='/start'){
+        if(/^\/start(?:\s|$)/.test(text)){
           if(buyer===this.config.adminId)try{await registerAdminCommands(this.client,buyer);}catch(error){this.report({code:'COMMANDS_REGISTER',status:error.status || 0});}
           await this.transport.keyboard(buyer);
         }
