@@ -17,7 +17,7 @@ export class Promotions {
   async content(draft) {
     const catalog = await this.api.catalog(), category = catalog.categories.find(c=>c.id===draft.categoryId);
     if (!category) throw new Error('Katalog sudah dihapus. Pilih katalog lain.');
-    const variants = catalog.variants.filter(v=>v.category_id===category.id && !v.archived && available(v)>0).sort((a,b)=>a.name.localeCompare(b.name,'id',{sensitivity:'base'}) || String(a.id).localeCompare(String(b.id)));
+    const variants = catalog.variants.filter(v=>v.category_id===category.id && !v.archived && available(v)>0).sort((a,b)=>a.price-b.price || a.name.localeCompare(b.name,'id',{sensitivity:'base'}) || String(a.id).localeCompare(String(b.id)));
     if (!variants.length) throw new Error('Tidak ada varian tersedia untuk dipromosikan.');
     const username = this.transport.client?.me?.username;
     if (!username) throw new Error('Username bot belum tersedia. Coba lagi setelah bot terhubung.');
