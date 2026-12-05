@@ -32,7 +32,6 @@ export const aiCommands = [
   {command:'start',description:'Buka asisten admin AI'},
   {command:'reset',description:'Kosongkan konteks percakapan AI'},
   {command:'batal',description:'Hentikan proses AI yang berjalan'},
-  {command:'baca',description:'Baca isi foto yang dikirim ke bot AI'},
   {command:'stokdata',description:'Siapkan teks barang untuk tambah atau edit stok'},
 ];
 

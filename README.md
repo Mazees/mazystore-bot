@@ -80,9 +80,11 @@ Posting memakai `assets/testimoni.png`, snapshot order Selesai, identitas buyer 
 
 Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan AI → Pasang token bot AI**. Kirim token bot kedua, Base URL HTTPS (misalnya https://api.openai.com/v1), nama model, dan API key, masing-masing pada baris tersendiri. Konfigurasi disimpan terenkripsi di SQLite. Buka **Buka Bot AI** lalu kirim /start. Hanya ID admin yang bisa menggunakan bot tersebut.
 
-Ketik permintaan seperti “Cek pesanan yang menunggu verifikasi”. Pembayaran, refund, penghapusan, broadcast, dan tindakan sensitif lain membutuhkan tombol Konfirmasi. Menu command bot AI menampilkan /start, /reset, /batal, /baca, dan /stokdata. Command toko tetap tersedia di bot utama.
+Ketik permintaan seperti “Cek pesanan yang menunggu verifikasi”. Pembayaran, refund, penghapusan, broadcast, dan tindakan sensitif lain membutuhkan tombol Konfirmasi. Menu command bot AI menampilkan /start, /reset, /batal, dan /stokdata. Command toko tetap tersedia di bot utama.
 
-Kirim foto dengan caption “Tambah katalog Gemini dan pakai foto ini” atau “Ganti gambar katalog Gemini”. Pembeli melihat gambar saat membuka kategori itu. Untuk membaca teks atau isi foto, kirim caption /baca. Foto dikirim ke provider model untuk analisis saat diminta. Model harus mendukung gambar melalui Responses API. Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik /stokdata diikuti isi stok. Bot menampung isian itu sementara untuk perintah tambah atau edit stok berikutnya dan memasukkannya ke gudang tanpa mengirim isian ke model.
+Kirim foto langsung untuk mendapat penjelasan singkat, tambahkan permintaan di caption, atau balas pesan foto dengan permintaan. Foto dari pesan saat ini dan pesan yang dibalas dikirim sebagai input gambar melalui Responses API, sehingga model harus mendukung gambar. Untuk memasang foto katalog, gunakan caption seperti “Ganti gambar katalog Gemini”. Untuk menyertakan foto dalam broadcast, lampirkan atau balas foto dan minta agar disertakan. Tool AI memilih sumber foto lewat parameter `photoRef`. Broadcast tanpa parameter tersebut berisi teks saja.
+
+Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik /stokdata diikuti isi stok. Bot menampung isian itu sementara untuk perintah tambah atau edit stok berikutnya dan memasukkannya ke gudang tanpa mengirim isian ke model.
 
 ## Operasional dan backup
 

@@ -11,6 +11,10 @@ const id = {type:'string',minLength:1,maxLength:120};
 const number = {type:'integer',minimum:1,maximum:9999999999};
 const choices = (...values) => ({type:'string',enum:values});
 const requireValue = (value, message) => { if (!value) throw new Error(message); return value; };
+const photoRef = {
+  ...choices('attachment','reply'),
+  description:'Pilih attachment untuk foto pada pesan saat ini atau reply untuk foto dari pesan yang dibalas.'
+};
 const dates = {
   from:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal awal WIB, YYYY-MM-DD.'},
   to:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal akhir WIB, inklusif. Jika hanya satu tanggal diisi, pakai satu hari itu.'}
@@ -28,14 +32,10 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
   const variant = async variantId => requireValue((await api.catalog()).variants.find(v=>v.id===variantId),'Varian tidak ditemukan.');
   const category = async categoryId => requireValue((await api.catalog()).categories.find(c=>c.id===categoryId),'Katalog tidak ditemukan.');
   const version = (actual, expected) => { if(actual!==expected) throw new Error('Data berubah. Periksa ulang sebelum menjalankan tindakan.'); };
-  const photo = async ctx => {
-    requireValue(ctx.photo,'Lampirkan foto pada pesan permintaan ini.');
-    return client.download(ctx.photo,config.maxImageBytes);
+  const selectPhoto = (ctx, ref) => {
+    const selected = photoRef.enum.includes(ref) ? ctx.photos?.[ref] : undefined;
+    return requireValue(selected,'Pilih foto yang dilampirkan pada pesan ini atau balas pesan foto.');
   };
-  add('baca_gambar','Sedang membaca gambar…','Baca gambar yang dilampirkan jika diminta admin.',{question:string},['question'],async ({question},ctx)=>{
-    requireValue(ctx.readPhoto,'Minta membaca gambar secara langsung dengan /baca.');
-    return {description:await ctx.readPhoto(question,await photo(ctx))};
-  });
   const imageKey = categoryId => 'catalog-image:'+categoryId;
   const imageVersion = picture => picture ? createHash('sha256').update(picture).digest('hex') : null;
   const sendNotice = key => (jid,text,context) => transport.text(jid,text,key+':notice',context);
@@ -93,10 +93,10 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));
       return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),total:rows.length,variants:rows.slice(offset,offset+30)};
     });
-  add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Pakai usePhoto saat tambah dan admin meminta foto lampiran menjadi gambar katalog.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},usePhoto:{type:'boolean'}},['action'],
+  add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Isi photoRef untuk image atau saat menambah katalog dengan foto.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},photoRef},['action'],
     async (a,ctx)=>{
       const name=a.name?.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('id-ID');
-      const picture=a.action==='image' || a.action==='add' && a.usePhoto ? await photo(ctx) : null;
+      const picture=a.action==='image' || a.action==='add' && a.photoRef ? selectPhoto(ctx,a.photoRef).buffer : null;
       const current=a.action==='add' ? await api.category({name:requireValue(name,'Isi nama katalog.'),key:ctx.key}) : await category(a.categoryId);
       if(ctx.expectedVersion!==undefined)version(current.version,ctx.expectedVersion);
       const key=imageKey(current.id);
@@ -174,19 +174,22 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       }
     });
   add('status_broadcast','Sedang mengecek antrean broadcast…','Lihat jumlah pelanggan dan antrean.',{},[],async()=>({customers:(await admin.recipients()).length,...local.broadcastSummary()}));
-  add('siapkan_broadcast',ctx=>ctx.confirmed?'Sedang mengantrekan broadcast…':'Sedang menyiapkan pratinjau broadcast…','Siapkan broadcast teks dan foto lampiran opsional.',
-    {text:{type:'string',maxLength:2000}},[],async(a,ctx)=>{
-      const image=ctx.photo ? await photo(ctx) : null;
+  add('siapkan_broadcast',ctx=>ctx.confirmed?'Sedang mengantrekan broadcast…':'Sedang menyiapkan pratinjau broadcast…','Siapkan broadcast teks atau foto. Isi photoRef hanya jika admin ingin menyertakan foto.',
+    {text:{type:'string',maxLength:2000},photoRef},[],async(a,ctx)=>{
+      const selected=a.photoRef ? requireValue(ctx.broadcastPhoto,'Foto draft tidak tersedia. Siapkan ulang broadcast.') : null;
+      const image=selected ? await client.download(selected,config.maxImageBytes) : null;
       local.queueBroadcast(ctx.key,ctx.recipients,a.text || '',image);
       return {queued:ctx.recipients.length};
     },async(a,ctx)=>{
-      if(!a.text?.trim() && !ctx.photo)throw new Error('Isi teks broadcast atau lampirkan foto.');
+      const broadcastPhoto=a.photoRef ? selectPhoto(ctx,a.photoRef).file : null;
+      if(!a.text?.trim() && !broadcastPhoto)throw new Error('Isi teks broadcast atau pilih foto untuk disertakan.');
       const recipients=await admin.recipients();
       if(!recipients.length)throw new Error('Belum ada pelanggan.');
-      return {text:'Kirim broadcast ke '+recipients.length+' pelanggan?'+(ctx.photo?' Termasuk foto terlampir.':'')+'\n\n'+(a.text || ''),recipients};
+      const media=broadcastPhoto ? (a.photoRef==='attachment'?'\nFoto dari lampiran pesan permintaan.':'\nFoto dari pesan yang dibalas.') : '\nIsi broadcast berupa teks.';
+      return {text:'Kirim broadcast ke '+recipients.length+' pelanggan?'+media+'\n\n'+(a.text || ''),recipients,broadcastPhoto};
     });
-  add('siapkan_promosi',ctx=>ctx.confirmed?'Sedang mengantrekan promosi katalog…':'Sedang menyiapkan pratinjau promosi…','Promosi katalog memakai lampiran foto. Pilih saluran, pelanggan, atau keduanya.',
-    {categoryId:number,description:{type:'string',maxLength:500},destination:choices('channel','buyers','both')},['categoryId','destination'],
+  add('siapkan_promosi',ctx=>ctx.confirmed?'Sedang mengantrekan promosi katalog…':'Sedang menyiapkan pratinjau promosi…','Siapkan promosi katalog dengan foto dari photoRef. Pilih saluran, pelanggan, atau keduanya.',
+    {categoryId:number,description:{type:'string',maxLength:500},destination:choices('channel','buyers','both'),photoRef},['categoryId','destination','photoRef'],
     async (a,ctx)=>{
       const settings=testimonials.settings();
       if(a.destination!=='buyers' && settings.channelId!==ctx.channelId)throw new Error('Channel Utama berubah. Siapkan ulang promosi.');
@@ -195,6 +198,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       if(result.changed)throw new Error('Katalog berubah. Siapkan ulang promosi.');
       return result;
     },async(a,ctx)=>{
+      const selected=selectPhoto(ctx,a.photoRef);
       const settings=testimonials.settings(),channelId=settings.channelId;
       if(a.destination!=='buyers'){
         requireValue(channelId,'Pilih Channel Utama dahulu.');
@@ -202,9 +206,9 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       }
       const recipients=a.destination==='channel'?[]:await admin.recipients();
       if(a.destination==='buyers'&&!recipients.length)throw new Error('Belum ada pelanggan.');
+      const imageBase64=selected.buffer.toString('base64');
       const draft=promotions.begin(a.categoryId,config.adminId);
       const content=await promotions.content({...draft,description:a.description||''});
-      const imageBase64=(await photo(ctx)).toString('base64');
       const fresh=promotions.save({...draft,...content,imageBase64,description:a.description||'',step:'preview',previewKey:draft.id});
       return {text:'Kirim promosi ke '+[a.destination!=='buyers'?'Channel Utama '+(settings.targets.find(t=>t.id===channelId)?.name || channelId):'',recipients.length?recipients.length+' pelanggan':''].filter(Boolean).join(' dan ')+'?\n\n'+fresh.caption,promotionId:draft.id,channelId,recipients};
     });
