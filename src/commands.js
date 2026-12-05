@@ -27,3 +27,18 @@ export async function registerPublicCommands(client) {
 export function registerAdminCommands(client,adminId) {
   return client.call('setMyCommands',{commands:adminCommands,scope:{type:'chat',chat_id:telegramId(adminId)}});
 }
+
+export const aiCommands = [
+  {command:'start',description:'Buka asisten admin AI'},
+  {command:'reset',description:'Kosongkan konteks percakapan AI'},
+  {command:'batal',description:'Hentikan proses AI yang berjalan'},
+  {command:'baca',description:'Baca isi foto yang dikirim ke bot AI'},
+];
+
+export async function registerAiCommands(client,adminId,language) {
+  const chat_id=telegramId(adminId);
+  const scope={type:'chat',chat_id};
+  const language_code=language?.match(/^[a-z]{2}(?=$|-)/i)?.[0].toLowerCase();
+  await client.call('setMyCommands',{commands:aiCommands,scope,...(language_code ? {language_code} : {})},6000);
+  await client.call('setChatMenuButton',{chat_id,menu_button:{type:'commands'}},6000);
+}
