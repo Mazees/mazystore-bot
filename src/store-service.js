@@ -9,6 +9,22 @@ const isBuyer = value => text(value, 100) && /^(?:tg:[1-9]\d*|\d+@(s\.whatsapp\.
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 const sql = (db, query, ...args) => db.prepare(query).bind(...args);
 
+function adminDateRange(params) {
+  const from = params.get('from') ?? params.get('to');
+  const to = params.get('to') ?? from;
+  if (from === null) return null;
+  const midnight = date => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Tanggal harus YYYY-MM-DD.');
+    const utc = new Date(date + 'T00:00:00Z');
+    if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0,10) !== date) fail(400, 'Tanggal tidak valid.');
+    return utc.getTime()-7*3600000;
+  };
+  const start = midnight(from), end = midnight(to);
+  if (end < start) fail(400, 'Tanggal akhir harus sama atau setelah tanggal awal.');
+  const sqliteTime = ms => new Date(ms).toISOString().slice(0,19).replace('T',' ');
+  return { from, to, start:sqliteTime(start), end:sqliteTime(end+86400000) };
+}
+
 async function customer(db, buyer) {
   if (!isBuyer(buyer)) fail(400, 'Identitas buyer tidak valid.');
   const conversation = `C${(await hash(buyer)).slice(0, 16).toUpperCase()}`;
@@ -47,6 +63,19 @@ export async function storeRequest(db, pathName, method, body) {
       COALESCE(SUM(status='processing'),0) AS processing,
       COALESCE(SUM(cancel_requested=1 AND status NOT IN ('completed','cancelled','refunded')),0) AS cancellations
       FROM orders WHERE buyer LIKE 'tg:%'`).first();
+    if (id === 'revenue') {
+      const range = adminDateRange(url.searchParams);
+      if (!range) fail(400, 'Isi tanggal omzet.');
+      const totals = await sql(db, `SELECT
+        COUNT(CASE WHEN a.action='approve' THEN 1 END) AS pembayaran_disetujui,
+        COUNT(CASE WHEN a.action='refund_complete' THEN 1 END) AS refund_selesai,
+        COALESCE(SUM(CASE WHEN a.action='approve' THEN o.total ELSE 0 END),0) AS omzet_kotor_rp,
+        COALESCE(SUM(CASE WHEN a.action='refund_complete' THEN o.total ELSE 0 END),0) AS refund_rp
+        FROM order_actions a JOIN orders o ON o.id=a.order_id
+        WHERE a.action IN ('approve','refund_complete') AND a.created_at>=? AND a.created_at<?`, range.start, range.end).first();
+      return { dari:range.from, sampai:range.to, zona:'Asia/Jakarta', ...totals,
+        penerimaan_bersih_rp:totals.omzet_kotor_rp-totals.refund_rp };
+    }
     if (id === 'orders') {
       const filters = {
         all: '1=1', review: "status='review'", processing: "status='processing'",
@@ -55,9 +84,12 @@ export async function storeRequest(db, pathName, method, body) {
         awaiting_proof: "status='awaiting_proof'", completed: "status='completed'",
         cancelled: "status='cancelled'", refunded: "status='refunded'",
       };
-      const filter = filters[url.searchParams.get('filter') || 'all'];
-      if (!filter) fail(400, 'Filter tidak valid.');
-      const result = await db.prepare(`SELECT * FROM orders WHERE ${filter} ORDER BY created_at DESC,id DESC`).all();
+      const status = url.searchParams.get('filter') || 'all';
+      if (!Object.hasOwn(filters,status)) fail(400, 'Filter tidak valid.');
+      const range = adminDateRange(url.searchParams);
+      const clause = range ? ' AND created_at>=? AND created_at<?' : '';
+      const query = db.prepare('SELECT * FROM orders WHERE ' + filters[status] + clause + ' ORDER BY created_at DESC,id DESC');
+      const result = await (range ? query.bind(range.start,range.end) : query).all();
       return { items: result.results };
     }
   }

@@ -4,14 +4,20 @@ import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } f
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
 import { buyerContact } from './contact.js';
 import { readStockFile } from './media.js';
+import { date } from './admin/render.js';
 
 const string = {type:'string',minLength:1,maxLength:2000};
 const id = {type:'string',minLength:1,maxLength:120};
 const number = {type:'integer',minimum:1,maximum:9999999999};
 const choices = (...values) => ({type:'string',enum:values});
 const requireValue = (value, message) => { if (!value) throw new Error(message); return value; };
-const orderView = ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted}) =>
-  ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted});
+const dates = {
+  from:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal awal WIB, YYYY-MM-DD.'},
+  to:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal akhir WIB, inklusif. Jika hanya satu tanggal diisi, pakai satu hari itu.'}
+};
+const orderView = ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted,created_at,updated_at}) =>
+  ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted,
+    dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
 
 export function adminAiTools({admin, config, transport, client, runtime}) {
@@ -35,10 +41,12 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
   const sendNotice = key => (jid,text,context) => transport.text(jid,text,key+':notice',context);
 
   add('ringkasan_toko','Sedang memuat ringkasan toko…','Lihat ringkasan pesanan admin.',{},[],()=>api.adminSummary());
-  add('cari_pesanan','Sedang mengecek pesanan…','Cari maksimal 20 pesanan berdasarkan status dan pencarian ID atau produk. Offset untuk halaman selanjutnya.',
-    {status:choices('all','review','processing','cancellation','refund','completed','cancelled','refunded','awaiting_payment','awaiting_proof'),query:id,offset:{type:'integer',minimum:0}},[],
-    async ({status='all',query='',offset=0})=>{
-      const result=await api.adminOrders(status);
+  add('cek_omzet','Sedang menghitung omzet…','Hitung total pembayaran yang disetujui dan refund yang selesai berdasarkan waktu pencatatannya di WIB. Untuk satu hari, isi from saja.',
+    dates,['from'],range=>api.adminRevenue(range));
+  add('cari_pesanan','Sedang mengecek pesanan…','Cari maksimal 20 pesanan berdasarkan tanggal order dibuat (WIB), status, ID atau produk. Offset untuk halaman selanjutnya.',
+    {status:choices('all','review','processing','cancellation','refund','completed','cancelled','refunded','awaiting_payment','awaiting_proof'),query:id,offset:{type:'integer',minimum:0},...dates},[],
+    async ({status='all',query='',offset=0,...range})=>{
+      const result=await api.adminOrders(status,range);
       const rows=result.items.filter(o=>[o.id,o.product,o.variant].join(' ').toLowerCase().includes(query.toLowerCase()));
       return {total:rows.length,orders:rows.slice(offset,offset+20).map(orderView)};
     });
