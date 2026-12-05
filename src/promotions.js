@@ -60,7 +60,9 @@ export class Promotions {
     if(!targets.length)throw new Error('Belum ada pelanggan yang dapat menerima promosi.');
     const fresh=await this.content(draft);
     if(fresh.snapshot!==draft.snapshot || fresh.caption!==draft.caption)return {changed:true};
-    this.local.queueBroadcast('promotion:' + id,[...new Set(targets)],draft.caption,draft.image,{markup:draft.markup,receipt:{key:'promotion:' + id,value:{...draft,sent:true,destination}}});
+    const {imageBase64,...receipt}=draft;
+    const image=imageBase64 ? Buffer.from(imageBase64,'base64') : draft.image;
+    this.local.queueBroadcast('promotion:' + id,[...new Set(targets)],draft.caption,image,{markup:draft.markup,receipt:{key:'promotion:' + id,value:{...receipt,sent:true,destination}}});
     return {sent:true,count:targets.length};
   }
 }

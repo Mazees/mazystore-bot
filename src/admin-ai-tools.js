@@ -1,0 +1,253 @@
+import { createHash } from 'node:crypto';
+import { createTool } from 'react-agent-js';
+import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } from './admin/actions.js';
+import { parseStock, encryptStock, decryptStock } from './inventory.js';
+import { buyerContact } from './contact.js';
+import { readStockFile } from './media.js';
+
+const string = {type:'string',minLength:1,maxLength:2000};
+const id = {type:'string',minLength:1,maxLength:120};
+const number = {type:'integer',minimum:1,maximum:9999999999};
+const choices = (...values) => ({type:'string',enum:values});
+const requireValue = (value, message) => { if (!value) throw new Error(message); return value; };
+const orderView = ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted}) =>
+  ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted});
+const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
+
+export function adminAiTools({admin, config, transport, client, runtime}) {
+  const {api,local,testimonials,promotions,socialLinks} = admin;
+  const defs = new Map();
+  const add = (name, label, description, properties, required, execute, confirm) =>
+    defs.set(name,{label,description,properties,required,execute,confirm});
+  const variant = async variantId => requireValue((await api.catalog()).variants.find(v=>v.id===variantId),'Varian tidak ditemukan.');
+  const category = async categoryId => requireValue((await api.catalog()).categories.find(c=>c.id===categoryId),'Katalog tidak ditemukan.');
+  const version = (actual, expected) => { if(actual!==expected) throw new Error('Data berubah. Periksa ulang sebelum menjalankan tindakan.'); };
+  const photo = async ctx => {
+    requireValue(ctx.photo,'Lampirkan foto pada pesan permintaan ini.');
+    return client.download(ctx.photo,config.maxImageBytes);
+  };
+  add('baca_gambar','Sedang membaca gambar…','Baca gambar yang dilampirkan jika diminta admin.',{question:string},['question'],async ({question},ctx)=>{
+    requireValue(ctx.readPhoto,'Minta membaca gambar secara langsung dengan /baca.');
+    return {description:await ctx.readPhoto(question,await photo(ctx))};
+  });
+  const imageKey = categoryId => 'catalog-image:'+categoryId;
+  const imageVersion = picture => picture ? createHash('sha256').update(picture).digest('hex') : null;
+  const sendNotice = key => (jid,text,context) => transport.text(jid,text,key+':notice',context);
+
+  add('ringkasan_toko','Sedang memuat ringkasan toko…','Lihat ringkasan pesanan admin.',{},[],()=>api.adminSummary());
+  add('cari_pesanan','Sedang mengecek pesanan…','Cari maksimal 20 pesanan berdasarkan status dan pencarian ID atau produk. Offset untuk halaman selanjutnya.',
+    {status:choices('all','review','processing','cancellation','refund','completed','cancelled','refunded','awaiting_payment','awaiting_proof'),query:id,offset:{type:'integer',minimum:0}},[],
+    async ({status='all',query='',offset=0})=>{
+      const result=await api.adminOrders(status);
+      const rows=result.items.filter(o=>[o.id,o.product,o.variant].join(' ').toLowerCase().includes(query.toLowerCase()));
+      return {total:rows.length,orders:rows.slice(offset,offset+20).map(orderView)};
+    });
+  add('detail_pesanan','Sedang membuka detail pesanan…','Lihat detail, status bukti, dan tindakan sah.',{orderId:id},['orderId'],async ({orderId})=>{
+    const order=await api.order(orderId);
+    return {...orderView(order),actions:orderActions(order).map(a=>a.id)};
+  });
+  add('kontak_pembeli','Sedang mencari kontak pembeli…','Buat tautan kontak untuk admin.',{orderId:id},['orderId'],
+    async ({orderId},ctx)=>{await ctx.privateText(buyerContact(await api.order(orderId)));return {message:'Tautan dikirim langsung ke admin.'};});
+  const orderLabels={approve:'Setujui pembayaran',reject_proof:'Minta bukti ulang',cancel:'Batalkan pesanan',complete:'Selesaikan pesanan',clear_cancel:'Lanjutkan pesanan',refund:'Tawarkan refund',refund_complete:'Tandai refund dikembalikan'};
+  async function checkedOrder({orderId,action,expectedVersion,reason}) {
+    const order=await api.order(orderId);
+    version(order.version,expectedVersion);
+    if(!orderActions(order).some(a=>a.id===action))throw new Error('Tindakan tidak tersedia untuk status pesanan ini.');
+    if(requiresReason(action) && !reason?.trim())throw new Error('Alasan wajib diisi.');
+    return order;
+  }
+  add('tindak_pesanan',a=>({approve:'Sedang menyetujui pembayaran…',reject_proof:'Sedang meminta bukti ulang…',refund:'Sedang menawarkan refund…',refund_complete:'Sedang mencatat pengembalian dana…',cancel:'Sedang membatalkan pesanan…',complete:'Sedang menyelesaikan pesanan…',clear_cancel:'Sedang melanjutkan pesanan…'})[a.action] || 'Sedang memperbarui pesanan…',
+    'Tindakan pesanan. Ambil versi dari detail terbaru. Untuk approve, admin harus memeriksa uang masuk sendiri.',
+    {orderId:id,action:choices(...Object.keys(orderLabels)),expectedVersion:{type:'integer',minimum:0},reason:string},
+    ['orderId','action','expectedVersion'],async (args,ctx)=>{
+      const order=await checkedOrder(args);
+      const currentTestimonial=testimonials.settings();
+      if(args.action==='complete' && (ctx.testimonialChannel!==currentTestimonial.channelId || ctx.testimonialEnabled!==currentTestimonial.enabled)) throw new Error('Pengaturan autotesti berubah. Minta konfirmasi baru.');
+      const pending={action:args.action,reason:args.reason,key:ctx.key,version:args.expectedVersion};
+      const updated=await executeOrderAction(api,order,pending);
+      let notificationQueued=true;
+      try {await notifyOrderAction(api,updated,pending,sendNotice(ctx.key),config.adminUsername);}
+      catch {notificationQueued=false;}
+      const testimonial=args.action==='complete' ? await testimonials.post(updated) : null;
+      return {...orderView(updated),notificationQueued,testimonial};
+    },async args=>{
+      const o=await checkedOrder(args);
+      const settings=testimonials.settings();
+      const text=orderLabels[args.action]+' '+o.id+'\n'+o.product+' · '+o.variant+'\nTotal Rp'+o.total.toLocaleString('id-ID')+
+        (args.reason ? '\nAlasan: '+args.reason : '')+
+        (args.action==='approve' ? '\nPastikan uang sudah masuk.'+(o.delivery_mode==='auto'?' Barang akan dikirim otomatis.':'') : '')+
+        (args.action==='complete' && settings.enabled ? '\nAutotesti akan mencoba posting ke Channel Utama.' : '');
+      return {text,testimonialEnabled:settings.enabled,testimonialChannel:settings.channelId};
+    });
+  add('lihat_katalog','Sedang membaca katalog…','Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
+    {query:id,offset:{type:'integer',minimum:0}},[],async ({query='',offset=0})=>{
+      const c=await api.catalog(), needle=query.toLowerCase();
+      const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));
+      return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),total:rows.length,variants:rows.slice(offset,offset+30)};
+    });
+  add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Pakai usePhoto saat tambah dan admin meminta foto lampiran menjadi gambar katalog.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},usePhoto:{type:'boolean'}},['action'],
+    async (a,ctx)=>{
+      const name=a.name?.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('id-ID');
+      const picture=a.action==='image' || a.action==='add' && a.usePhoto ? await photo(ctx) : null;
+      const current=a.action==='add' ? await api.category({name:requireValue(name,'Isi nama katalog.'),key:ctx.key}) : await category(a.categoryId);
+      if(ctx.expectedVersion!==undefined)version(current.version,ctx.expectedVersion);
+      const key=imageKey(current.id);
+      if(picture)local.authSet(key,picture.toString('base64'));
+      if(a.action==='add' || a.action==='image')return {...current,hasImage:Boolean(local.authGet(key))};
+      if(a.action==='delete_image'){
+        version(imageVersion(local.authGet(key)),ctx.expectedImage);
+        local.authSet(key,null);
+        return {...current,hasImage:false};
+      }
+      const result=await api.categoryAction(current.id,{mode:a.action,expectedVersion:current.version,name:a.action==='rename'?requireValue(name,'Isi nama katalog.'):undefined});
+      if(a.action==='delete')local.authSet(key,null);
+      return result;
+    },async a=>{
+      if(!['delete','delete_image'].includes(a.action))return;
+      const current=await category(a.categoryId);
+      if(a.action==='delete_image'){
+        const expectedImage=requireValue(imageVersion(local.authGet(imageKey(current.id))),'Katalog belum punya foto.');
+        return {text:'Hapus gambar katalog '+current.name+'?',expectedVersion:current.version,expectedImage};
+      }
+      return {text:'Hapus katalog '+current.name+' beserta variannya?',expectedVersion:current.version};
+    });
+  add('kelola_varian',a=>({price:'Sedang memperbarui harga…',ready:a.ready?'Sedang menandai varian Ready…':'Sedang menandai varian Kosong…'})[a.action] || 'Sedang memperbarui varian…',
+    'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah.',
+    {action:choices('add','price','name','terms','ready','delivery','delete'),variantId:id,categoryId:number,name:{...string,maxLength:120},terms:string,price:number,ready:{type:'boolean'},deliveryMode:choices('auto','manual')},['action'],
+    async(a,ctx)=>{
+      if(a.action==='add')return api.variant({mode:'add',id:'v-'+ctx.key.replace(/\W/g,'').slice(-24),categoryId:a.categoryId,name:requireValue(a.name,'Isi nama varian.'),price:requireValue(a.price,'Isi harga varian.'),terms:requireValue(a.terms,'Isi deskripsi varian.')});
+      const v=await variant(a.variantId);
+      if(ctx.expectedVersion!==undefined)version(v.version,ctx.expectedVersion);
+      return api.variant({id:v.id,mode:a.action,expectedVersion:v.version,price:a.price,value:a[a.action],ready:a.ready,deliveryMode:a.deliveryMode});
+    },async a=>{
+      if(!['delete','delivery'].includes(a.action))return;
+      const v=await variant(a.variantId);
+      return {text:(a.action==='delete'?'Hapus varian ':'Ubah cara penyerahan menjadi '+a.deliveryMode+' untuk ')+v.name+'?',expectedVersion:v.version};
+    });
+  add('cek_stok','Sedang memeriksa stok…','Lihat stok dan ID setiap item yang tersedia. Gunakan itemId untuk melihat isi langsung di Telegram.',
+    {variantId:id,itemId:id},[],async (a,ctx)=>{
+      if(a.itemId){
+        const item=await api.stockItem(a.itemId);
+        await ctx.privateText(decryptStock(item.payload,config.dataKey));
+        return {item:stockView(item),message:'Isi stok dikirim langsung ke admin.'};
+      }
+      const v=await variant(a.variantId);
+      const {items}=await api.stock(v.id);
+      return {variant:v.name,available:v.stock_available,reserved:v.stock_reserved,sold:v.stock_sold,items:items.slice(0,30).map(stockView)};
+    });
+  add('lihat_alokasi_pesanan','Sedang mengecek barang yang dialokasikan…','Lihat alokasi stok order otomatis. Isi stok dikirim langsung ke chat admin.',
+    {orderId:id},['orderId'],async ({orderId},ctx)=>{
+      const {items}=await api.orderStock(orderId);
+      if(items.length)await ctx.privateText(items.map(item=>decryptStock(item.payload,config.dataKey)).join('\n\n---\n\n'));
+      return {total:items.length,items:items.map(stockView)};
+    });
+  add('kelola_stok','Sedang memperbarui gudang…','Tambah atau edit dari lampiran .txt atau teks yang admin kirim sebelum perintah melalui /stokdata. Hapus item atau seluruh stok tersedia.',
+    {action:choices('add','edit','delete','delete_all'),variantId:id,itemId:id,batch:{type:'boolean'}},['action'],async(a,ctx)=>{
+      if(a.action==='delete_all')return api.changeStock('all',{mode:'delete_all',variantId:a.variantId,items:ctx.items});
+      if(a.action==='delete')return api.changeStock(a.itemId,{mode:'delete',expectedVersion:ctx.expectedVersion});
+      let content=ctx.stockText;
+      if(ctx.document)content=await readStockFile({fileName:ctx.document.file_name,fileLength:ctx.document.file_size},async()=>[await client.download(ctx.document,262144)]);
+      const rows=parseStock(requireValue(content,'Lampirkan file .txt atau simpan isian dengan /stokdata.'),a.action==='add' && Boolean(a.batch));
+      const encrypted=rows.map(row=>encryptStock(row,config.dataKey));
+      if(a.action==='add')return api.addStock({key:ctx.key,variantId:a.variantId,items:encrypted});
+      const row=await api.stockItem(a.itemId);
+      return api.changeStock(a.itemId,{mode:'edit',expectedVersion:row.version,payload:encrypted[0]});
+    },async a=>{
+      if(a.action==='delete_all'){
+        const v=await variant(a.variantId);
+        const {items}=await api.stock(v.id);
+        if(!items.length)throw new Error('Tidak ada stok tersedia.');
+        return {text:'Hapus '+items.length+' stok tersedia untuk '+v.name+'?',items:items.map(({id,version})=>({id,version}))};
+      }
+      if(a.action==='delete'){
+        const item=await api.stockItem(a.itemId);
+        if(item.state!=='available')throw new Error('Stok sudah dialokasikan.');
+        return {text:'Hapus stok '+item.id+'?',expectedVersion:item.version};
+      }
+    });
+  add('status_broadcast','Sedang mengecek antrean broadcast…','Lihat jumlah pelanggan dan antrean.',{},[],async()=>({customers:(await admin.recipients()).length,...local.broadcastSummary()}));
+  add('siapkan_broadcast',ctx=>ctx.confirmed?'Sedang mengantrekan broadcast…':'Sedang menyiapkan pratinjau broadcast…','Siapkan broadcast teks dan foto lampiran opsional.',
+    {text:{type:'string',maxLength:2000}},[],async(a,ctx)=>{
+      const image=ctx.photo ? await photo(ctx) : null;
+      local.queueBroadcast(ctx.key,ctx.recipients,a.text || '',image);
+      return {queued:ctx.recipients.length};
+    },async(a,ctx)=>{
+      if(!a.text?.trim() && !ctx.photo)throw new Error('Isi teks broadcast atau lampirkan foto.');
+      const recipients=await admin.recipients();
+      if(!recipients.length)throw new Error('Belum ada pelanggan.');
+      return {text:'Kirim broadcast ke '+recipients.length+' pelanggan?'+(ctx.photo?' Termasuk foto terlampir.':'')+'\n\n'+(a.text || ''),recipients};
+    });
+  add('siapkan_promosi',ctx=>ctx.confirmed?'Sedang mengantrekan promosi katalog…':'Sedang menyiapkan pratinjau promosi…','Promosi katalog memakai lampiran foto. Pilih saluran, pelanggan, atau keduanya.',
+    {categoryId:number,description:{type:'string',maxLength:500},destination:choices('channel','buyers','both')},['categoryId','destination'],
+    async (a,ctx)=>{
+      const settings=testimonials.settings();
+      if(a.destination!=='buyers' && settings.channelId!==ctx.channelId)throw new Error('Channel Utama berubah. Siapkan ulang promosi.');
+      const draft=promotions.get(ctx.promotionId,config.adminId);
+      const result=await promotions.send(draft.id,config.adminId,a.destination,()=>ctx.recipients,draft.previewKey);
+      if(result.changed)throw new Error('Katalog berubah. Siapkan ulang promosi.');
+      return result;
+    },async(a,ctx)=>{
+      const settings=testimonials.settings(),channelId=settings.channelId;
+      if(a.destination!=='buyers'){
+        requireValue(channelId,'Pilih Channel Utama dahulu.');
+        await testimonials.access(channelId);
+      }
+      const recipients=a.destination==='channel'?[]:await admin.recipients();
+      if(a.destination==='buyers'&&!recipients.length)throw new Error('Belum ada pelanggan.');
+      const draft=promotions.begin(a.categoryId,config.adminId);
+      const content=await promotions.content({...draft,description:a.description||''});
+      const imageBase64=(await photo(ctx)).toString('base64');
+      const fresh=promotions.save({...draft,...content,imageBase64,description:a.description||'',step:'preview',previewKey:draft.id});
+      return {text:'Kirim promosi ke '+[a.destination!=='buyers'?'Channel Utama '+(settings.targets.find(t=>t.id===channelId)?.name || channelId):'',recipients.length?recipients.length+' pelanggan':''].filter(Boolean).join(' dan ')+'?\n\n'+fresh.caption,promotionId:draft.id,channelId,recipients};
+    });
+  add('hentikan_broadcast','Sedang menghentikan antrean broadcast…','Hentikan kiriman broadcast yang masih antre.',{},[],()=>({cancelled:local.cancelBroadcast()}),()=> 'Hentikan sisa antrean broadcast?');
+  add('lihat_channel_grup','Sedang memeriksa Channel & Grup…','Lihat daftar wajib ikut, Channel Utama dan status autotesti.',{},[],()=>testimonials.settings());
+  add('kelola_channel_grup','Sedang memperbarui daftar wajib gabung…','Tambah channel/grup dari username, link publik atau ID negatif, atau hapus tujuan dari daftar.',
+    {action:choices('add','remove'),target:id},['action','target'],async a=>{
+      if(a.action==='add')await testimonials.addTarget(a.target,config.adminId);
+      else testimonials.removeTarget(a.target);
+      return testimonials.settings();
+    },a=>'Ubah daftar wajib gabung: '+(a.action==='add'?'tambah ':'hapus ')+a.target+'?');
+  add('atur_channel_utama','Sedang mengecek izin Channel Utama…','Pilih Channel Utama untuk promosi dan testimoni.',
+    {channelId:id},['channelId'],async a=>{await testimonials.setMain(a.channelId);return testimonials.settings();},
+    a=>'Atur '+a.channelId+' sebagai Channel Utama untuk testimoni dan promosi?');
+  add('atur_autotesti','Sedang memperbarui autotesti…','Aktifkan atau nonaktifkan autotesti.',
+    {enabled:{type:'boolean'}},['enabled'],async a=>{await testimonials.setEnabled(a.enabled);return {enabled:a.enabled};},
+    a=>(a.enabled?'Aktifkan':'Nonaktifkan')+' autotesti?');
+  add('posting_testimoni','Sedang mengirim testimoni…','Posting testimoni dari pesanan selesai.',
+    {orderId:id},['orderId'],async(a,ctx)=>{
+      if(testimonials.settings().channelId!==ctx.channelId)throw new Error('Channel Utama berubah. Minta konfirmasi baru.');
+      return testimonials.post(await api.order(a.orderId));
+    },async a=>{
+      const o=await api.order(a.orderId), settings=testimonials.settings();
+      if(o.status!=='completed'||!settings.enabled||!settings.channelId)throw new Error('Testimoni perlu order Selesai dan autotesti aktif.');
+      return {text:'Posting testimoni '+o.id+' ke Channel Utama?',channelId:settings.channelId};
+    });
+  add('lihat_link_toko','Sedang membaca link toko…','Lihat Grup & Sosmed di bawah katalog.',{},[],()=>socialLinks.list());
+  add('kelola_link_toko','Sedang memperbarui link toko…','Tambah, ubah, atau hapus link di bawah katalog.',
+    {action:choices('add','edit','delete'),linkId:id,title:{...string,maxLength:80},url:{...string,maxLength:512}},['action'],(a,ctx)=>{
+      if(a.action==='add')return socialLinks.save({title:a.title,url:a.url});
+      const existing=requireValue(socialLinks.list().find(x=>x.id===a.linkId),'Link tidak ditemukan.');
+      if(a.action==='delete'){socialLinks.remove(existing.id,ctx.expectedVersion);return {deleted:true};}
+      return socialLinks.save({...existing,title:a.title ?? existing.title,url:a.url ?? existing.url});
+    },a=>{
+      if(a.action!=='delete')return;
+      const row=requireValue(socialLinks.list().find(x=>x.id===a.linkId),'Link tidak ditemukan.');
+      return {text:'Hapus link '+row.title+'?',expectedVersion:row.version};
+    });
+  add('status_bot','Sedang mengecek sistem toko…','Cek Telegram, D1, dan jumlah antrean.',{},[],async()=>({...runtime(),d1:Boolean(await api.health()),...local.outboxSummary()}));
+  add('lihat_pengiriman_meragukan','Sedang memeriksa pengiriman…','Tampilkan pengiriman meragukan yang tersedia.',{},[],()=>local.uncertain().slice(0,30).map(({id,created})=>({id,created})));
+  add('ulang_pengiriman','Sedang mengantrekan pengiriman ulang…','Ulang pengiriman meragukan bila aturan bot mengizinkan.',{jobId:id},['jobId'],
+    a=>({queued:Boolean(local.retry(a.jobId))}),a=>{
+      requireValue(local.uncertainById(a.jobId),'Pengiriman tidak lagi berada di daftar.');
+      return 'Antrekan ulang '+a.jobId+'? Pesan sebelumnya mungkin sudah sampai.';
+    });
+  return {
+    definitions:defs,
+    tools: run => [...defs].map(([name,def])=>createTool({
+      name,description:def.description,
+      inputSchema:{type:'object',properties:def.properties,required:def.required,additionalProperties:false},
+      execute:args=>run(name,def,args)
+    }))
+  };
+}

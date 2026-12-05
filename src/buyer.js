@@ -46,9 +46,9 @@ export class BuyerNavigation {
         : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
       return commands(content,[...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
     };
-    const options = async (title, sections, state, entries) => {
+    const options = async (title, sections, state, entries, image) => {
       await save({ ...state, options: entries });
-      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',footer:state.stage === 'menu' ? this.socialLinks.footer() : '',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage});
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',footer:state.stage === 'menu' ? this.socialLinks.footer() : '',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage},image);
     };
     const menu = async () => {
       const { categories, variants } = await api.catalog();
@@ -69,7 +69,9 @@ export class BuyerNavigation {
       const rows = catalog.variants.filter(v => v.category_id === categoryId && !v.archived);
       const entries = rows.map(v => ({ type: 'variant', id: v.id, inStock:available(v)>0, label: markUnavailable(v,`${v.name}\n${money(v.price)}${v.delivery_mode==='auto'?' · Stok: '+available(v):available(v)>0?' · Ready':''}`) }));
       entries.push({ type: 'home', label: 'Kembali ke katalog' }, { type: 'help', label: 'Hubungi admin' });
-      return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries);
+      const picture=this.local.authGet('catalog-image:'+categoryId);
+      return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
+        picture ? Buffer.from(picture,'base64') : undefined);
     };
     const quantity = async (state, notice = '', custom = false) => {
       const catalog = await api.catalog(), v = catalog.variants.find(row => row.id === state.variantId && !row.archived);

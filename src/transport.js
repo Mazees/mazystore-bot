@@ -25,15 +25,33 @@ export class Transport {
     let photo=cache&&this.store.authGet(cache) || content.image;
     const base={chat_id,parse_mode,reply_markup:content.markup || undefined};
     let sent,kind=photo?'photo':'text';
-    if(content.edit?.kind==='photo' && text.length>1024) {
+    const switchCatalogPhoto=photo && content.edit && [content.edit.assetKey,content.assetKey].some(key=>key?.startsWith('catalog-image:'));
+    if(switchCatalogPhoto){
+      const upload=Buffer.isBuffer(photo);
+      const fits=text.length<=1024;
+      try {
+        const result=await this.client.call('editMessageMedia',{chat_id,message_id:Number(content.edit.id),
+          media:{type:'photo',media:upload?'attach://catalog_photo':photo,parse_mode,caption:fits?(content.plain?text:format(text)):'Rincian katalog ada pada pesan berikut.'},
+          reply_markup:fits?base.reply_markup:{inline_keyboard:[]},catalog_photo:upload?photo:undefined});
+        const fileId=result.photo?.at(-1)?.file_id;
+        if(cache&&fileId)this.store.authSet(cache,fileId);
+        if(fits)sent=result;
+        else photo=null;
+      } catch(error){
+        if(error.notModified && fits)return {id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};
+        if(error.notModified)photo=null;
+        else if(!error.editUnavailable)throw error;
+      }
+    }
+    if(!switchCatalogPhoto && content.edit?.kind==='photo' && text.length>1024) {
       try {await this.client.call('editMessageCaption',{chat_id,message_id:Number(content.edit.id),caption:'Rincian tersedia pada pesan berikut.',reply_markup:{inline_keyboard:[]}});photo=null;}
       catch(error){if(error.notModified)photo=null;else if(!error.editUnavailable)throw error;}
     }
 
-    if(content.edit && text.length<=1024 && content.edit.kind==='photo') {
+    if(!switchCatalogPhoto && content.edit && text.length<=1024 && content.edit.kind==='photo') {
       try {sent=await this.client.call('editMessageCaption',{...base,message_id:Number(content.edit.id),caption:format(text)});kind='photo';}
       catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};if(!error.editUnavailable)throw error;}
-    } else if(content.edit?.kind==='text' && text.length<=4000) {
+    } else if(!switchCatalogPhoto && content.edit?.kind==='text' && text.length<=4000) {
       try {sent=await this.client.call('editMessageText',{...base,message_id:Number(content.edit.id),text:content.plain?text:format(text)});kind='text';}
       catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'text'};if(!error.editUnavailable)throw error;}
     }

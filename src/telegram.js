@@ -29,7 +29,7 @@ export class Telegram {
     if(!response.ok || !payload.ok) {
       const retryAfter=Number(payload.parameters?.retry_after || 0)*1000;
       const code=Number(payload.error_code || response.status);
-      throw Object.assign(new Error(code===429?'Telegram membatasi kiriman. Tunggu sebelum mencoba kembali.':code===403?'Bot tidak dapat menghubungi pelanggan ini.':'Telegram menolak permintaan.'),{status:code,retryAfter,blocked:code===403,notSent:true,notModified:/message is not modified/i.test(payload.description || ''),editUnavailable:/message to edit not found|message can.t be edited/i.test(payload.description || '')});
+      throw Object.assign(new Error(code===429?'Telegram membatasi kiriman. Tunggu sebelum mencoba kembali.':code===403?'Bot tidak dapat menghubungi pelanggan ini.':'Telegram menolak permintaan.'),{status:code,retryAfter,blocked:code===403,notSent:true,entityParseError:/can't parse entities/i.test(payload.description || ''),notModified:/message is not modified/i.test(payload.description || ''),editUnavailable:/message to edit not found|message can.t be edited/i.test(payload.description || '')});
     }
     return payload.result;
   }

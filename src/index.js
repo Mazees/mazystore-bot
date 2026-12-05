@@ -1,3 +1,4 @@
+import { AdminAi } from './admin-ai.js';
 import { registerPublicCommands, registerAdminCommands } from './commands.js';
 import pino from 'pino';
 import { loadConfig } from './config.js';
@@ -14,6 +15,8 @@ const config=loadConfig(),logger=pino({level:config.logLevel});
 const local=new LocalStore(config.dataDir,config.dataKey),api=new StoreApi(config),client=new Telegram(config.botToken),transport=new Transport(local,api,config);
 const status={telegram:false,database:false,stopping:false};
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
+const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
+bot.admin.ai=adminAi;
 const updates=new TelegramUpdates(client,bot,local,transport,config,details=>logger.warn(details,'Permintaan gagal'));
 const delivery=new AutoDelivery(api,transport,local,config);
 const runDelivery=()=>status.stopping?Promise.resolve():delivery.tick().catch(()=>logger.warn('Pengiriman stok belum dapat diperiksa.'));
@@ -49,9 +52,10 @@ async function shutdown(code=0) {
   if(closing)return;closing=true;status.stopping=true;
   for(const timer of timers)clearInterval(timer);
   server.close();
+  await adminAi.stop();
   while(polling||transport.draining||delivery.running)await new Promise(resolve=>setTimeout(resolve,50));
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
-try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void poll();}
+try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);if(!status.stopping)adminAi.start();status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void poll();}
 catch{logger.error('Telegram gagal dimulai. Periksa token BotFather dan koneksi panel.');await shutdown(1);}

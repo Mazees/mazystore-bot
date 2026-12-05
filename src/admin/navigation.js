@@ -17,7 +17,7 @@ const locationKeys = ['screen','filter','categoryId','variantId','stockId','batc
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup']);
 const menuView = state => {
   if (!state) return { screen: 'home' };
   const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','promotionId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
@@ -67,6 +67,14 @@ export class AdminNavigation {
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
     try {
+      if (ctx.state?.screen === 'aiSetup' && !message.menuOption && !text.startsWith('/')) {
+        if (!message.telegramMessageId || !this.ai) return ctx.send(message.jid,'Kirim pengaturan dari chat pribadi bot utama.',null);
+        // Credentials are never written to D1, logged, or sent back as a reply.
+        await this.transport.client.call('deleteMessage',{chat_id:message.jid.slice(3),message_id:message.telegramMessageId}).catch(()=>{});
+        try { await this.ai.configure(text); }
+        catch(error) { return this.show(ctx,ctx.state,error.status ? 'Telegram tidak menerima pengaturan. Periksa token bot kedua.' : error.message); }
+        return this.show(ctx,{screen:'aiSettings',back:{screen:'home'}},'Pengaturan bot AI tersimpan.');
+      }
       if (message.menuOption) {
         if (message.menuToken !== ctx.state?.token) ctx.state = message.menuView || { screen: 'home' };
         if (message.refreshOnly) return this.show(ctx, formScreens.has(ctx.state.screen) ? ctx.state.back || { screen: 'home' } : ctx.state, 'Tindakan pada kartu ini sudah diproses. Berikut data terbaru.');
@@ -216,6 +224,16 @@ export class AdminNavigation {
         { type: 'go', screen: 'testimonials', label: 'Channel & Grup' },
         { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
+      if (this.ai) choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
+    } else if (s.screen === 'aiSettings' && this.ai) {
+      path += ' › Pengaturan AI';
+      const settings = this.ai.settings();
+      body = this.ai.summary();
+      if (settings?.username) body += '\nhttps://t.me/'+settings.username;
+      choices([{type:'go',screen:'aiSetup',label:settings?'Ganti pengaturan bot AI':'Pasang token bot AI'}]);
+    } else if (s.screen === 'aiSetup' && this.ai) {
+      path += ' › Pengaturan AI';
+      body = 'Kirim 4 baris dalam satu pesan:\nToken bot Telegram kedua\nBase URL HTTPS (contoh: https://host/v1)\nNama model\nAPI key';
     } else if (s.screen === 'socialLinks') {
       path += ' › Grup & Sosmed';
       const links = this.socialLinks.list();
@@ -386,13 +404,13 @@ export class AdminNavigation {
       body = jobs.length ? 'Memilih pesan langsung mengirim ulang. Pesan sebelumnya mungkin sudah sampai; periksa chat tujuan dulu.' : 'Tidak ada pengiriman meragukan.';
     }
     if (body === undefined) return this.show(ctx, { screen: 'home' });
-    const input = ['promotionImage','promotionDescription','socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
+    const input = ['aiSetup','promotionImage','promotionDescription','socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
     {
       if (s.screen !== 'home') menu.push({ type: 'back', label: 'Kembali' }, { type: 'home', label: 'Beranda' });
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion'),page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion'),page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {
@@ -649,6 +667,7 @@ export class AdminNavigation {
     }
     if (pending.kind === 'categoryEdit') {
       const category = await this.api.categoryAction(s.categoryId, { mode: pending.mode, expectedVersion: pending.version, name: pending.name });
+      if (pending.mode === 'delete') this.local.authSet('catalog-image:'+category.id,null);
       if (pending.mode === 'delete') return this.show(ctx, { screen: 'categories', back: { screen: 'home' } }, 'Katalog dihapus. Pesanan lama tetap tersimpan.');
       return this.show(ctx, { screen: 'variants', categoryId: category.id, back: { screen: 'categories' } }, 'Nama katalog diperbarui.');
     }
