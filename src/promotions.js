@@ -53,7 +53,7 @@ export class Promotions {
     const targets = destination==='channel' ? [] : await recipients();
     if(destination!=='buyers') {
       const channels=new Testimonials(this.local,this.transport),settings=channels.settings();
-      if(!settings.channelId)throw new Error('Atur channel melalui Konfigurasi Channel terlebih dahulu.');
+      if(!settings.channelId)throw new Error('Pilih Channel Utama melalui menu Channel & Grup terlebih dahulu.');
       await channels.access(settings.channelId);
       targets.unshift(settings.channelId);
     }

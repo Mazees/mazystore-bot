@@ -119,9 +119,9 @@ export class AdminNavigation {
       if (ctx.state.screen === 'socialInput' && !message.document) return await this.socialInput(ctx, text);
       if (ctx.state.screen === 'testimonialLink') {
         try {
-          await this.testimonials.setChannel(text);
+          await this.testimonials.addTarget(text, owner.buyer);
         } catch (error) { return await this.show(ctx, ctx.state, error.message); }
-        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Channel tersimpan. Pengguna wajib join sebelum menggunakan bot.');
+        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Tujuan tersimpan. Pelanggan wajib bergabung sebelum memakai bot.');
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
@@ -213,7 +213,7 @@ export class AdminNavigation {
         { type: 'go', screen: 'categories', label: 'Kelola katalog' },
         { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
         { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
-        { type: 'go', screen: 'testimonials', label: 'Konfigurasi Channel' },
+        { type: 'go', screen: 'testimonials', label: 'Channel & Grup' },
         { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
     } else if (s.screen === 'socialLinks') {
@@ -237,13 +237,29 @@ export class AdminNavigation {
         if (s.draft.title) body = 'Judul: ' + s.draft.title + '\n\n' + body;
       }
     } else if (s.screen === 'testimonials') {
-      path += ' › Konfigurasi Channel';
+      path += ' › Channel & Grup';
       const settings = this.testimonials.settings();
-      body = `Channel: ${settings.name || 'Belum diatur'}${settings.link ? `\n${settings.link}` : ''}\nWajib join: ${settings.channelId ? 'Aktif' : 'Belum diatur'}\nAutotesti: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\n\nPengguna wajib bergabung sebelum menggunakan bot. Admin tetap dapat mengubah konfigurasi. Autotesti memposting saat order Selesai.`;
-      choices([{ type: 'go', screen: 'testimonialLink', label: settings.channelId ? 'Ubah channel' : 'Atur channel' }, { type: 'toggleTestimonial', enabled: !settings.enabled, label: settings.enabled ? 'Nonaktifkan autotesti' : 'Aktifkan autotesti' }]);
+      const main = settings.targets.find(target=>target.id===settings.channelId);
+      body = `Channel Utama: ${main?.name || 'Belum dipilih'}\nAutotesti: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\n\nSemua channel dan grup dalam daftar wajib diikuti pelanggan.`;
+      choices([
+        {type:'go',screen:'testimonialLink',label:'Tambah Channel atau Grup'},
+        {type:'go',screen:'mainChannel',label:'Atur Channel Utama'},
+        {type:'go',screen:'requiredChats',label:'Daftar Wajib Gabung'},
+        {type:'toggleTestimonial',enabled:!settings.enabled,label:settings.enabled ? 'Nonaktifkan autotesti' : 'Aktifkan autotesti'}
+      ]);
+    } else if (s.screen === 'mainChannel' || s.screen === 'requiredChats') {
+      const settings = this.testimonials.settings();
+      const selecting = s.screen === 'mainChannel';
+      const targets = selecting ? settings.targets.filter(target=>target.type==='channel') : settings.targets;
+      path += selecting ? ' › Channel & Grup › Atur Channel Utama' : ' › Channel & Grup › Daftar Wajib Gabung';
+      body = selecting
+        ? (targets.length ? 'Pilih satu channel untuk testimoni dan promosi katalog.' : 'Tambahkan channel terlebih dahulu.')
+        : (targets.length ? 'Pilih tujuan yang ingin dihapus dari daftar wajib gabung.' : 'Belum ada channel atau grup wajib gabung.');
+      list(targets,target=>target.name+' · '+(target.id===settings.channelId?'Channel Utama':target.type==='channel'?'Channel':'Grup')+
+        (target.link ? '' : '\nLink belum tersedia. Tambahkan ulang untuk memperbarui.'),selecting?'selectMainChannel':'removeRequiredChat');
     } else if (s.screen === 'testimonialLink') {
-      path += ' › Konfigurasi Channel › Atur channel';
-      body = 'Kirim @username, https://t.me/username, atau ID channel privat -100...\nBot wajib admin channel dengan izin mengirim posting. Untuk channel privat, beri izin mengundang pengguna. Wajib join berlaku setelah channel tersimpan.';
+      path += ' › Channel & Grup › Tambah Channel atau Grup';
+      body = 'Kirim @username, link publik t.me, atau ID chat negatif untuk tujuan privat.\nBot harus menjadi admin untuk mengecek anggota. Untuk membuat link gabung privat, beri izin mengundang pengguna.';
     } else if (s.screen === 'broadcast') {
       path += ' › Broadcast';
       const counts = this.local.broadcastSummary();
@@ -398,6 +414,24 @@ export class AdminNavigation {
         if(result.changed)return this.promotionPreview(ctx,'Data katalog berubah. Periksa pratinjau terbaru dan pilih tujuan kembali.');
         return this.show(ctx,{screen:'variants',categoryId:s.categoryId,back:{screen:'categories'}},result.repeated?'Promosi ini sudah masuk antrean.':'Promosi untuk ' + result.count + ' tujuan masuk antrean.');
       } catch(error) {return this.show(ctx,location(s),error.message);}
+    }
+    if (option.type==='selectMainChannel') {
+      try { await this.testimonials.setMain(option.id); }
+      catch(error) { return this.show(ctx,location(s),error.message); }
+      return this.show(ctx,{screen:'testimonials',back:{screen:'home'}},'Channel Utama tersimpan untuk testimoni dan promosi.');
+    }
+    if (option.type==='removeRequiredChat') {
+      const settings = this.testimonials.settings();
+      const target = settings.targets.find(item=>item.id===option.id);
+      const view = {screen:'requiredChats',back:{screen:'testimonials',back:{screen:'home'}}};
+      if (!target) return this.show(ctx,view,'Tujuan sudah dihapus.');
+      if (!option.confirmed) {
+        const summary = 'Hapus '+target.name+' dari daftar wajib gabung?'+
+          (target.id===settings.channelId ? '\nPilihan Channel Utama akan dikosongkan dan autotesti dinonaktifkan.' : '');
+        return this.show(ctx,child(s,{screen:'confirmDelete',deletion:{option,origin:menuView(s),summary}}));
+      }
+      this.testimonials.removeTarget(option.id);
+      return this.show(ctx,view,'Tujuan dihapus dari daftar wajib gabung.');
     }
     if (option.type === 'confirmDelete') {
       ctx.state = s.deletion.origin;

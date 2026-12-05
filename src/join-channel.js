@@ -15,27 +15,40 @@ export class JoinChannel {
       await this.transport.send(buyer, {text:'Tombol tidak dikenali atau bukan milikmu. Kirim command kembali.'}); return null;
     }
     if (pending?.done) { await this.transport.send(buyer, {text:'Permintaan ini sudah dijalankan. Gunakan /start untuk membuka menu.'}); return null; }
-    let settings = this.channel.settings(), joined = !settings.channelId, notice = '';
-    if (settings.channelId) {
-      try {
-        const member = await this.client.call('getChatMember', {chat_id:settings.channelId,user_id:Number(telegramId(buyer))});
-        if (!['creator','administrator','member','restricted','left','kicked'].includes(member.status)) throw new Error('Status anggota tidak diketahui.');
-        joined = ['creator','administrator','member'].includes(member.status) || member.status === 'restricted' && member.is_member === true;
-      } catch { notice = 'Keanggotaan belum dapat diperiksa. Silakan coba lagi sebentar.'; }
+    const { targets } = this.channel.settings();
+    const missing = [];
+    let failed = false;
+    const userId = Number(telegramId(buyer));
+    for (let i=0;i<targets.length;i+=4) {
+      const batch = targets.slice(i,i+4);
+      const checks = await Promise.allSettled(batch.map(target =>
+        this.client.call('getChatMember',{chat_id:target.id,user_id:userId})
+      ));
+      for (const [index,result] of checks.entries()) {
+        const member = result.status==='fulfilled' ? result.value : null;
+        if (['creator','administrator','member'].includes(member?.status) || member?.status==='restricted' && member.is_member===true) continue;
+        if (['left','kicked'].includes(member?.status) || member?.status==='restricted' && member.is_member===false) missing.push(batch[index]);
+        else failed = true;
+      }
     }
-    if (joined) {
-      if (pending) this.local.authSet(key, {...pending,done:true});
+    if (!missing.length && !failed) {
+      if (pending) this.local.authSet(key,{...pending,done:true});
       return pending ? pending.update : update;
     }
-    if (!settings.link) {
-      try { settings = await this.channel.setChannel(settings.channelId); }
-      catch { notice = 'Link channel belum dapat diakses. Hubungi admin atau coba lagi sebentar.'; }
-    }
+    const buttons = missing.filter(target=>target.link).map(target=>[
+      {text:'Gabung '+Array.from(target.name).slice(0,48).join(''),url:target.link,style:'primary'}
+    ]);
+    const instructions = [
+      missing.length ? 'Gabung channel dan grup di bawah terlebih dahulu.' : '',
+      missing.some(target=>!target.link) ? 'Sebagian link gabung belum tersedia. Hubungi admin.' : '',
+      failed ? 'Sebagian keanggotaan belum dapat diperiksa. Silakan coba lagi sebentar.' : '',
+      'Klik Coba Lagi untuk melanjutkan aktivitas.'
+    ].filter(Boolean).join('\n\n');
     pending ||= {buyer,update};
     this.local.authSet(key, pending);
     const sent = await this.transport.send(buyer, {
-      text:'Join Channel Dibawah Terlebih Dahulu\n\n' + (notice || 'Setelah bergabung, klik Coba Lagi untuk melanjutkan aktivitas.'),
-      markup:{inline_keyboard:[...(settings.link ? [[{text:'Join Channel',url:settings.link,style:'primary'}]] : []),[{text:'Coba Lagi',callback_data:'join:' + token,style:'success'}]]},
+      text:instructions,
+      markup:{inline_keyboard:[...buttons,[{text:'Coba Lagi',callback_data:'join:' + token,style:'success'}]]},
       ...(retry && pending.messageId ? {edit:{id:pending.messageId,kind:'text'}} : {}),
     });
     this.local.authSet(key, {...pending,messageId:sent.id});
