@@ -3,7 +3,7 @@ import { BuyerNavigation } from './buyer.js';
 export { labels } from './buyer.js';
 export class StoreBot {
   constructor(api,transport,config,local,runtime=()=>({telegram:Boolean(transport.client)}),reportError=()=>{}) {
-    this.api=api;this.transport=transport;this.config=config;
+    this.api=api;this.transport=transport;this.config=config;this.local=local;
     this.admin=new AdminNavigation(api,transport,local,runtime,config,reportError);
     this.buyer=new BuyerNavigation(api,transport,config,local);
   }
@@ -31,6 +31,7 @@ export class StoreBot {
       if(message.buyer!==this.config.adminId)return this.transport.text(message.jid,'Menu ini hanya untuk admin.',message.id+':forbidden');
       owner.session.mode='admin';return this.admin.handle(message,owner);
     }
+    if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
     const buyerEntry=['/start','/menu','/pesanan','/chat'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
     return this.buyer.handle({...message,customer:owner});

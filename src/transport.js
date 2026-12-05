@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { needsProof, proofKeyboard, proofCaption } from './proof.js';
 import { createHash } from 'node:crypto';
 import { InteractiveMenu } from './menu.js';
 import { orderStatus } from './admin/render.js';
@@ -51,6 +53,24 @@ export class Transport {
     return{id:String(sent.message_id),kind,fileId:sent.photo?.at(-1)?.file_id || (kind==='photo'?content.edit?.fileId:undefined),message:sent};
   }
   async keyboard(jid) {return this.client.call('sendMessage',{chat_id:telegramId(jid),text:'MAZY STORE\nPilih menu di bawah.',reply_markup:mainKeyboard});}
+  async requestProof(jid, order, {notice='',reason,sourceCard} = {}) {
+    if(jid!==order.buyer || !needsProof(order))throw new Error('Order tidak sedang menunggu bukti.');
+    if(sourceCard) {
+      try {await this.client.call('editMessageReplyMarkup',{chat_id:telegramId(jid),message_id:Number(sourceCard.id),reply_markup:{inline_keyboard:[]}});}
+      catch { /* Old menu actions remain guarded by the current order status. */ }
+    }
+    const reasonKey='proof-reason:'+order.id;
+    if(reason!==undefined)this.store.authSet(reasonKey,reason);
+    reason=reason ?? this.store.authGet(reasonKey) ?? '';
+    if(reason.length>350)await this.send(jid,{text:renderMessage('CATATAN ADMIN',[reason]),markup:proofKeyboard});
+    const sent=await this.send(jid,{image:await readFile(new URL('../assets/menu-banner.png',import.meta.url)),assetKey:'menu-banner',caption:proofCaption(notice,reason),markup:proofKeyboard});
+    this.store.authSet('proof-request:'+jid+':'+sent.id,{orderId:order.id});
+    return sent;
+  }
+  async proofResult(jid, orderId, text) {
+    this.store.authSet('proof-reason:'+orderId,null);
+    return this.send(jid,{text:renderMessage('MAZY STORE · INFO',[text]),markup:mainKeyboard});
+  }
   async text(jid, text, id, context = null) {
     if(!jid.startsWith('tg:'))return;
     if(context?.orderId && (jid===this.config.adminId && context.kind!=='menu' || context.role==='admin')) {
@@ -58,10 +78,14 @@ export class Transport {
     }
     splitMessage(text).forEach((part, index) => this.store.enqueue(`${id}:part${index}`, jid, { kind: 'text', text: part, context }));
   }
-  async orderNavigation(jid,text,orderId,audience) {
+  async orderNavigation(jid,text,orderId,audience,proofReason) {
     const admin=audience==='admin' || !audience && jid===this.config.adminId;
     const order=await this.api.order(orderId);
-    if(!admin && ['cancelled','completed','refunded'].includes(order.status))return this.send(jid,{text});
+    if(!admin && needsProof(order)){
+      const reason=proofReason ?? text.match(/Catatan admin: ([\s\S]*?)(?:\n\n────────────────────|$)/)?.[1];
+      return this.requestProof(jid,order,{reason});
+    }
+    if(!admin && ['cancelled','completed','refunded'].includes(order.status)){this.store.authSet('proof-reason:'+orderId,null);return this.send(jid,{text,markup:mainKeyboard});}
     if(!admin) {
       const options = [
         ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
@@ -117,7 +141,7 @@ export class Transport {
               continue;
             }
           }
-          const sent = job.payload.kind==='qris' && job.payload.menu ? await this.menus.create(job.jid,job.payload.menu,content.image) : job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
+          const sent = job.payload.kind==='qris' && job.payload.menu ? await this.menus.create(job.jid,job.payload.menu,content.image) : job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience,job.payload.context.proofReason) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
           if (!sent?.id) throw new Error('No Telegram message id');
 
           this.store.setStatus(job.id, job.payload.context ? 'mapping' : 'sent', sent.id);

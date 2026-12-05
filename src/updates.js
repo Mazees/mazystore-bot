@@ -3,7 +3,7 @@ import { registerAdminCommands } from './commands.js';
 import { Readable } from 'node:stream';
 import { identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
-const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat'};
+const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat','Batalkan pesanan':'/batal'};
 export class TelegramUpdates {
   constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});this.joinChannel=new JoinChannel(client,local,transport,config);}
   async handle(update) {
@@ -19,7 +19,7 @@ export class TelegramUpdates {
     update = allowed; callback = update.callback_query; message = callback?.message || update.message;
     let text=callback?'':message.text || message.caption || '';
     text=entries[text] || text.replace(/^\/(\w+)@[A-Za-z0-9_]+(?=\s|$)/,'/$1');
-    const event={jid:buyer,buyer,id:String(update.update_id),text,profile:{id:String(user.id),name:[user.first_name,user.last_name].filter(Boolean).join(' '),username:user.username || ''},buttonReply:callback?String(callback.data || ''):undefined,cardId:callback?String(message.message_id):undefined,cardKind:message.photo?'photo':'text',quotedId:!callback && message.reply_to_message?String(message.reply_to_message.message_id):undefined};
+    const event={hasDocument:!callback && Boolean(message.document),jid:buyer,buyer,id:String(update.update_id),text,profile:{id:String(user.id),name:[user.first_name,user.last_name].filter(Boolean).join(' '),username:user.username || ''},buttonReply:callback?String(callback.data || ''):undefined,cardId:callback?String(message.message_id):undefined,cardKind:message.photo?'photo':'text',quotedId:!callback && message.reply_to_message?String(message.reply_to_message.message_id):undefined};
     const photo=callback?undefined:message.photo?.at(-1);
     if(photo)event.image=async()=>{if(Number(photo.file_size || 0)>this.config.maxImageBytes)throw new Error('Gambar terlalu besar. Maksimal 5 MB.');return photo.file_id;};
     if(!callback && message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
@@ -28,7 +28,6 @@ export class TelegramUpdates {
       else {
         if(/^\/start(?:\s|$)/.test(text)){
           if(buyer===this.config.adminId)try{await registerAdminCommands(this.client,buyer);}catch(error){this.report({code:'COMMANDS_REGISTER',status:error.status || 0});}
-          await this.transport.keyboard(buyer);
         }
         await this.bot.handle(event);
       }
