@@ -3,7 +3,11 @@ const dayFormat = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Jakarta'});
 const instructions = 'Kamu asisten publik Mazy Store. Jawab pertanyaan tentang produk dan penggunaan akun secara singkat dalam bahasa Indonesia. Bila detail produk atau kebijakan toko belum diketahui, arahkan ke admin. Jangan mengarang harga, stok, garansi, atau jaminan keamanan. Jangan minta kredensial atau OTP.';
 
 function questionFromMention(message, username) {
-  if (!message?.text || !username || !message.from || message.from.is_bot) return '';
+  if (!message?.text || !username || message.is_automatic_forward) return '';
+  if (message.sender_chat) {
+    // Telegram uses a synthetic bot sender when an admin posts as the group.
+    if (message.sender_chat.id !== message.chat.id) return '';
+  } else if (!message.from || message.from.is_bot) return '';
   const entities = message.entities || [];
   if (entities.some(entity => entity.type === 'bot_command' && entity.offset === 0)) return '';
   const tag = '@' + username.toLowerCase();
