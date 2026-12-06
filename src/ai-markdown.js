@@ -36,6 +36,14 @@ renderer.table = function ({header,rows}) {
 };
 const markdown = new Marked({renderer});
 
+export const aiProcessingLabel = 'Sedang memproses permintaan…';
+export const aiCatalogLabel = 'Sedang membaca katalog…';
+
+export function telegramAiProgress(label = aiProcessingLabel, text = '') {
+  const detail = text ? '\n\n'+telegramMarkdown([...text].slice(0,500).join(''))[0].replace(/<\/?(?:blockquote|pre)>/g,'') : '';
+  return '<blockquote><i>'+html(label)+'</i>'+detail+'</blockquote>';
+}
+
 export function telegramPlain(value) {
   return value.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) =>
     ({amp:'&',lt:'<',gt:'>',quot:'"', '#39':"'"})[entity]);

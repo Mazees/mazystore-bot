@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
+import { aiCatalogLabel } from './ai-markdown.js';
 import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } from './admin/actions.js';
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
 import { buyerContact } from './contact.js';
@@ -87,7 +88,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
         (args.action==='complete' && settings.enabled ? '\nAutotesti akan mencoba posting ke Channel Utama.' : '');
       return {text,testimonialEnabled:settings.enabled,testimonialChannel:settings.channelId};
     });
-  add('lihat_katalog','Sedang membaca katalog…','Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
+  add('lihat_katalog',aiCatalogLabel,'Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
     {query:id,offset:{type:'integer',minimum:0}},[],async ({query='',offset=0})=>{
       const c=await api.catalog(), needle=query.toLowerCase();
       const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));

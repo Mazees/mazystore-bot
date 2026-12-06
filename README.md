@@ -90,7 +90,7 @@ Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik 
 
 Di grup atau supergrup tempat bot toko jadi admin, anggota bisa mengetik `@mazystoreid_bot Apa bedanya Gemini inject dan non-inject?` dengan username bot toko yang aktif. Bot membalas pesan asli. Fitur ini memakai pengaturan provider dan model yang sama dengan Bot AI admin. Inputnya hanya pertanyaan yang menyebut bot. Riwayat grup, lampiran, dan tool admin tidak dikirim ke model.
 
-Satu tag memicu paling banyak satu panggilan model, dengan maksimal 800 karakter pertanyaan dan 400 token keluaran. Bot menangani satu pertanyaan grup sekaligus dengan jeda minimal lima detik antarpermintaan. `GROUP_AI_DAILY_LIMIT` membatasi pemakaian semua grup menjadi 100 panggilan per hari WIB secara default. Isi 0 untuk menonaktifkan.
+Balasan memakai tampilan progres dan format Markdown Telegram yang sama dengan Agent admin. Tool lihat_katalog hanya membaca informasi publik. Satu tag memicu satu panggilan model dan maksimal satu panggilan tambahan untuk menjawab dengan hasil katalog. Setiap panggilan dibatasi 400 token keluaran dan teks pertanyaan maksimal 800 karakter. Bot menangani satu pertanyaan grup sekaligus dengan jeda minimal lima detik sebelum menerima pertanyaan berikutnya. `GROUP_AI_DAILY_LIMIT` membatasi penggunaan semua grup menjadi 100 panggilan per hari WIB secara default. Isi 0 untuk menonaktifkan.
 
 ## Operasional dan backup
 

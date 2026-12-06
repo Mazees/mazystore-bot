@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ReActAgent, createResponsesProvider } from 'react-agent-js';
 import { Telegram, html, telegramId } from './telegram.js';
-import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
+import { aiProcessingLabel, telegramAiProgress, telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { date, orderStatus } from './admin/render.js';
 import { adminAiTools } from './admin-ai-tools.js';
 import { aiCommands, registerAiCommands } from './commands.js';
@@ -192,7 +192,7 @@ export class AdminAi {
     return adminAiTools({admin:this.admin,config:this.config,transport:this.transport,client,runtime:this.admin.runtime});
   }
   async run(client,settings,stateKey,prompt,attachment,signal) {
-    const bubble=await this.send(client,'<blockquote><i>Sedang memproses permintaan…</i></blockquote>');
+    const bubble=await this.send(client,telegramAiProgress());
     const runSignal=AbortSignal.any([signal,AbortSignal.timeout(90000)]);
     let photos;
     try {
@@ -206,7 +206,7 @@ export class AdminAi {
       return this.show(client,bubble.message_id,signal.aborted?'Proses AI dihentikan.':error.message || 'Foto gagal diproses.');
     }
     const {tools}=this.actions(client);
-    let pending,text='',label='Sedang memproses permintaan…',changed=false,last=0,progress=Promise.resolve();
+    let pending,text='',label=aiProcessingLabel,changed=false,last=0,progress=Promise.resolve();
     let running=true, timer;
     const refresh=(force=false)=>{
       if(!running)return;
@@ -218,7 +218,7 @@ export class AdminAi {
       clearTimeout(timer);
       timer=undefined;
       last=Date.now();
-      const quote='<blockquote><i>'+html(label)+'</i>'+(text?'\n\n'+telegramMarkdown([...text].slice(0,500).join(''))[0].replace(/<\/?(?:blockquote|pre)>/g,''):'')+'</blockquote>';
+      const quote=telegramAiProgress(label,text);
       progress=progress.then(()=>this.edit(client,bubble.message_id,quote)).catch(()=>{});
     };
     const provider=this.provider({baseURL:settings.baseURL,apiKey:settings.apiKey,model:settings.model});

@@ -18,7 +18,7 @@ const status={telegram:false,database:false,stopping:false};
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
 bot.admin.ai=adminAi;
-const groupAi=new GroupAi({client,local,settings:()=>adminAi.settings(),dailyLimit:config.groupAiDailyLimit,report:details=>logger.warn(details,'Bot AI grup gagal menangani permintaan')});
+const groupAi=new GroupAi({client,local,api,settings:()=>adminAi.settings(),dailyLimit:config.groupAiDailyLimit,report:details=>logger.warn(details,'Bot AI grup gagal menangani permintaan')});
 const updates=new TelegramUpdates(client,bot,local,transport,config,details=>logger.warn(details,'Permintaan gagal'),groupAi);
 const delivery=new AutoDelivery(api,transport,local,config);
 const runDelivery=()=>status.stopping?Promise.resolve():delivery.tick().catch(()=>logger.warn('Pengiriman stok belum dapat diperiksa.'));
