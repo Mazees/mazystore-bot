@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
-import { aiCatalogLabel } from './ai-markdown.js';
+import { aiReadToolLabels } from './ai-markdown.js';
 import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } from './admin/actions.js';
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
 import { buyerContact } from './contact.js';
@@ -88,7 +88,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
         (args.action==='complete' && settings.enabled ? '\nAutotesti akan mencoba posting ke Channel Utama.' : '');
       return {text,testimonialEnabled:settings.enabled,testimonialChannel:settings.channelId};
     });
-  add('lihat_katalog',aiCatalogLabel,'Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
+  add('lihat_katalog',aiReadToolLabels.lihat_katalog,'Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
     {query:id,offset:{type:'integer',minimum:0}},[],async ({query='',offset=0})=>{
       const c=await api.catalog(), needle=query.toLowerCase();
       const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));
@@ -133,7 +133,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       const v=await variant(a.variantId);
       return {text:(a.action==='delete'?'Hapus varian ':'Ubah cara penyerahan menjadi '+a.deliveryMode+' untuk ')+v.name+'?',expectedVersion:v.version};
     });
-  add('cek_stok','Sedang memeriksa stok…','Lihat stok dan ID setiap item yang tersedia. Gunakan itemId untuk melihat isi langsung di Telegram.',
+  add('cek_stok',aiReadToolLabels.cek_stok,'Lihat stok dan ID setiap item yang tersedia. Gunakan itemId untuk melihat isi langsung di Telegram.',
     {variantId:id,itemId:id},[],async (a,ctx)=>{
       if(a.itemId){
         const item=await api.stockItem(a.itemId);
@@ -214,7 +214,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       return {text:'Kirim promosi ke '+[a.destination!=='buyers'?'Channel Utama '+(settings.targets.find(t=>t.id===channelId)?.name || channelId):'',recipients.length?recipients.length+' pelanggan':''].filter(Boolean).join(' dan ')+'?\n\n'+fresh.caption,promotionId:draft.id,channelId,recipients};
     });
   add('hentikan_broadcast','Sedang menghentikan antrean broadcast…','Hentikan kiriman broadcast yang masih antre.',{},[],()=>({cancelled:local.cancelBroadcast()}),()=> 'Hentikan sisa antrean broadcast?');
-  add('lihat_channel_grup','Sedang memeriksa Channel & Grup…','Lihat daftar wajib ikut, Channel Utama dan status autotesti.',{},[],()=>testimonials.settings());
+  add('lihat_channel_grup',aiReadToolLabels.lihat_channel_grup,'Lihat daftar wajib ikut, Channel Utama dan status autotesti.',{},[],()=>testimonials.settings());
   add('kelola_channel_grup','Sedang memperbarui daftar wajib gabung…','Tambah channel/grup dari username, link publik atau ID negatif, atau hapus tujuan dari daftar.',
     {action:choices('add','remove'),target:id},['action','target'],async a=>{
       if(a.action==='add')await testimonials.addTarget(a.target,config.adminId);
@@ -236,7 +236,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       if(o.status!=='completed'||!settings.enabled||!settings.channelId)throw new Error('Testimoni perlu order Selesai dan autotesti aktif.');
       return {text:'Posting testimoni '+o.id+' ke Channel Utama?',channelId:settings.channelId};
     });
-  add('lihat_link_toko','Sedang membaca link toko…','Lihat Grup & Sosmed di bawah katalog.',{},[],()=>socialLinks.list());
+  add('lihat_link_toko',aiReadToolLabels.lihat_link_toko,'Lihat Grup & Sosmed di bawah katalog.',{},[],()=>socialLinks.list());
   add('kelola_link_toko','Sedang memperbarui link toko…','Tambah, ubah, atau hapus link di bawah katalog.',
     {action:choices('add','edit','delete'),linkId:id,title:{...string,maxLength:80},url:{...string,maxLength:512}},['action'],(a,ctx)=>{
       if(a.action==='add')return socialLinks.save({title:a.title,url:a.url});
@@ -248,7 +248,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       const row=requireValue(socialLinks.list().find(x=>x.id===a.linkId),'Link tidak ditemukan.');
       return {text:'Hapus link '+row.title+'?',expectedVersion:row.version};
     });
-  add('status_bot','Sedang mengecek sistem toko…','Cek Telegram, D1, dan jumlah antrean.',{},[],async()=>({...runtime(),d1:Boolean(await api.health()),...local.outboxSummary()}));
+  add('status_bot',aiReadToolLabels.status_bot,'Cek Telegram, D1, dan jumlah antrean.',{},[],async()=>({...runtime(),d1:Boolean(await api.health()),...local.outboxSummary()}));
   add('lihat_pengiriman_meragukan','Sedang memeriksa pengiriman…','Tampilkan pengiriman meragukan yang tersedia.',{},[],()=>local.uncertain().slice(0,30).map(({id,created})=>({id,created})));
   add('ulang_pengiriman','Sedang mengantrekan pengiriman ulang…','Ulang pengiriman meragukan bila aturan bot mengizinkan.',{jobId:id},['jobId'],
     a=>({queued:Boolean(local.retry(a.jobId))}),a=>{

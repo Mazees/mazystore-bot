@@ -4,14 +4,14 @@ import { readFile } from 'node:fs/promises';
 const SETTINGS_KEY='settings:autotesti:telegram';
 export class Testimonials {
   constructor(store,transport){this.store=store;this.transport=transport;}
-  settings() {
+  settings({persistMigration = true} = {}) {
     const saved = this.store.authGet(SETTINGS_KEY);
     if (!saved) return {targets:[],channelId:null,enabled:false};
     if (Array.isArray(saved.targets)) return saved;
     const channelId = saved.channelId ? String(saved.channelId) : null;
     const targets = channelId ? [{id:channelId,type:'channel',name:saved.name || 'Channel Telegram',link:saved.link || ''}] : [];
     const migrated = {targets,channelId,enabled:Boolean(channelId && saved.enabled)};
-    this.store.authSet(SETTINGS_KEY,migrated);
+    if (persistMigration) this.store.authSet(SETTINGS_KEY,migrated);
     return migrated;
   }
   async inspect(key) {

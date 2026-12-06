@@ -37,7 +37,13 @@ renderer.table = function ({header,rows}) {
 const markdown = new Marked({renderer});
 
 export const aiProcessingLabel = 'Sedang memproses permintaan…';
-export const aiCatalogLabel = 'Sedang membaca katalog…';
+export const aiReadToolLabels = {
+  lihat_katalog:'Sedang membaca katalog…',
+  cek_stok:'Sedang memeriksa stok…',
+  lihat_channel_grup:'Sedang memeriksa Channel & Grup…',
+  lihat_link_toko:'Sedang membaca link toko…',
+  status_bot:'Sedang mengecek sistem toko…',
+};
 
 export function telegramAiProgress(label = aiProcessingLabel, text = '') {
   const detail = text ? '\n\n'+telegramMarkdown([...text].slice(0,500).join(''))[0].replace(/<\/?(?:blockquote|pre)>/g,'') : '';
