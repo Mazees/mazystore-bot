@@ -4,6 +4,7 @@ import { available } from './inventory.js';
 
 const productQuery = {type:'string',minLength:1,maxLength:100};
 const publicTelegramLink = /^https:\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{3,31}\/?$/i;
+const words = text => text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 
 export function groupAiTools({api, socialLinks, testimonials, progress}) {
   const add = (name, description, properties, required, read) => createTool({
@@ -16,20 +17,26 @@ export function groupAiTools({api, socialLinks, testimonials, progress}) {
     },
   });
   const products = async query => {
-    const needle = query.trim().toLowerCase();
+    const needle = query.trim().normalize('NFKC').toLowerCase();
+    const tokens = words(needle);
     const {categories,variants} = await api.catalog();
     const names = new Map(categories.map(({id,name}) => [id,name]));
-    return variants.filter(variant => !variant.archived && names.has(variant.category_id)
-      && (names.get(variant.category_id)+' '+variant.name).toLowerCase().includes(needle))
+    return variants.filter(variant => {
+      if (variant.archived || !names.has(variant.category_id)) return false;
+      const name = (names.get(variant.category_id)+' '+variant.name).normalize('NFKC').toLowerCase();
+      if (name.includes(needle)) return true;
+      const nameWords = new Set(words(name));
+      return tokens.length > 0 && tokens.every(token=>nameWords.has(token));
+    })
       .slice(0,5)
       .map(variant => ({category:names.get(variant.category_id),variant}));
   };
 
   return [
-    add('lihat_katalog','Baca nama produk, harga, dan ketentuan publik. Isi query untuk mencari produk tertentu.',
+    add('lihat_katalog','Baca harga dan deskripsi lengkap varian dari katalog saat ini, termasuk garansi dan risiko. Cari dengan nama produk atau nama varian.',
       {query:productQuery},[],async ({query = ''}) => (await products(query)).map(({category,variant}) => ({
         kategori:category,nama:variant.name,harga:variant.price,tersedia:available(variant)>0,
-        ketentuan:variant.terms?.slice(0,240),
+        ketentuan:variant.terms || '',
       }))),
     add('cek_stok','Cek ketersediaan stok publik dari nama produk atau varian.',
       {query:productQuery},['query'],async ({query}) => (await products(query)).map(({category,variant}) => ({
