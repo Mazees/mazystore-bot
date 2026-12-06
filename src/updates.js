@@ -5,11 +5,15 @@ import { identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
 const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat','Batalkan pesanan':'/batal'};
 export class TelegramUpdates {
-  constructor(client,bot,local,transport,config,report=()=>{}) {Object.assign(this,{client,bot,local,transport,config,report});this.joinChannel=new JoinChannel(client,local,transport,config);}
+  constructor(client,bot,local,transport,config,report=()=>{},groupAi) {Object.assign(this,{client,bot,local,transport,config,report,groupAi});this.joinChannel=new JoinChannel(client,local,transport,config);}
   async handle(update) {
     let callback=update.callback_query,message=callback?.message || update.message;
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+    if(!callback && ['group','supergroup'].includes(message?.chat?.type)){
+      this.groupAi?.handle(update);
+      return;
+    }
     const user=callback?.from || message?.from;
     if(!message || message.chat?.type!=='private' || !user || user.is_bot || String(message.chat.id)!==String(user.id))return;
     const buyer=identity(user.id),seen='telegram:update:'+update.update_id;

@@ -86,6 +86,12 @@ Kirim foto langsung untuk mendapat penjelasan singkat, tambahkan permintaan di c
 
 Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik /stokdata diikuti isi stok. Bot menampung isian itu sementara untuk perintah tambah atau edit stok berikutnya dan memasukkannya ke gudang tanpa mengirim isian ke model.
 
+### Jawaban AI di grup
+
+Di grup atau supergrup tempat bot toko jadi admin, anggota bisa mengetik `@mazystoreid_bot Apa bedanya Gemini inject dan non-inject?` dengan username bot toko yang aktif. Bot membalas pesan asli. Fitur ini memakai pengaturan provider dan model yang sama dengan Bot AI admin. Inputnya hanya pertanyaan yang menyebut bot. Riwayat grup, lampiran, dan tool admin tidak dikirim ke model.
+
+Satu tag memicu paling banyak satu panggilan model, dengan maksimal 800 karakter pertanyaan dan 400 token keluaran. Bot menangani satu pertanyaan grup sekaligus dengan jeda minimal lima detik antarpermintaan. `GROUP_AI_DAILY_LIMIT` membatasi pemakaian semua grup menjadi 100 panggilan per hari WIB secara default. Isi 0 untuk menonaktifkan.
+
 ## Operasional dan backup
 
 Pesan transaksi yang baru masuk antrean langsung memicu pengiriman; timer dua detik hanya sebagai pemeriksaan pemulihan. Pembacaan pelanggan digabung menjadi satu batch REST dan penyimpanan sesi memakai satu upsert agar navigasi tidak menunggu request D1 berulang. Pengakuan callback Telegram berjalan tanpa menahan tindakan menu.

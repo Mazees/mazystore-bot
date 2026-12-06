@@ -1,4 +1,5 @@
 import { AdminAi } from './admin-ai.js';
+import { GroupAi } from './group-ai.js';
 import { registerPublicCommands, registerAdminCommands } from './commands.js';
 import pino from 'pino';
 import { loadConfig } from './config.js';
@@ -17,7 +18,8 @@ const status={telegram:false,database:false,stopping:false};
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
 bot.admin.ai=adminAi;
-const updates=new TelegramUpdates(client,bot,local,transport,config,details=>logger.warn(details,'Permintaan gagal'));
+const groupAi=new GroupAi({client,local,settings:()=>adminAi.settings(),dailyLimit:config.groupAiDailyLimit,report:details=>logger.warn(details,'Bot AI grup gagal menangani permintaan')});
+const updates=new TelegramUpdates(client,bot,local,transport,config,details=>logger.warn(details,'Permintaan gagal'),groupAi);
 const delivery=new AutoDelivery(api,transport,local,config);
 const runDelivery=()=>status.stopping?Promise.resolve():delivery.tick().catch(()=>logger.warn('Pengiriman stok belum dapat diperiksa.'));
 api.onDelivery=()=>{delivery.requested=true;void runDelivery();};
@@ -52,7 +54,7 @@ async function shutdown(code=0) {
   if(closing)return;closing=true;status.stopping=true;
   for(const timer of timers)clearInterval(timer);
   server.close();
-  await adminAi.stop();
+  await Promise.all([adminAi.stop(),groupAi.stop()]);
   while(polling||transport.draining||delivery.running)await new Promise(resolve=>setTimeout(resolve,50));
   local.close();process.exitCode=code;
 }
