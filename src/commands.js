@@ -21,7 +21,9 @@ export const adminCommands = [
   {command:'lanjutkan',description:'Reply pesanan untuk menutup permintaan pembatalan'},
 ];
 export async function registerPublicCommands(client) {
-  await client.call('setMyCommands',{commands:buyerCommands,scope:{type:'default'}});
+  await client.call('setMyCommands',{commands:buyerCommands,scope:{type:'all_private_chats'}});
+  // Remove the old default list, which Telegram also shows in groups.
+  await client.call('deleteMyCommands',{scope:{type:'default'}});
   await client.call('setChatMenuButton',{menu_button:{type:'commands'}});
 }
 export function registerAdminCommands(client,adminId) {
