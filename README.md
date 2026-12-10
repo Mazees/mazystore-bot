@@ -82,6 +82,8 @@ Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan AI → 
 
 Ketik permintaan seperti “Cek pesanan yang menunggu verifikasi”. Pembayaran, refund, penghapusan, broadcast, dan tindakan sensitif lain membutuhkan tombol Konfirmasi. Menu command bot AI menampilkan /start, /reset, /batal, dan /stokdata. Command toko tetap tersedia di bot utama.
 
+Setiap tool Bot AI admin menerima satu set argumen atau `items` berisi hingga 20 set argumen. Untuk permintaan seperti “Batalkan semua pesanan yang belum dibayar”, periksa daftar pesanan lalu tekan **Konfirmasi** sekali per batch. Bot tetap memproses item berikutnya jika pembatalan satu pesanan gagal atau belum terkonfirmasi. Setelah batch selesai, bot melanjutkan permintaan awal dan meminta konfirmasi baru jika masih ada tindakan pada batch berikutnya.
+
 Kirim foto langsung untuk mendapat penjelasan singkat, tambahkan permintaan di caption, atau balas pesan foto dengan permintaan. Foto dari pesan saat ini dan pesan yang dibalas dikirim sebagai input gambar melalui Responses API, sehingga model harus mendukung gambar. Untuk memasang foto katalog, gunakan caption seperti “Ganti gambar katalog Gemini”. Untuk menyertakan foto dalam broadcast, lampirkan atau balas foto dan minta agar disertakan. Tool AI memilih sumber foto lewat parameter `photoRef`. Broadcast tanpa parameter tersebut berisi teks saja.
 
 Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik /stokdata diikuti isi stok. Bot menampung isian itu sementara untuk perintah tambah atau edit stok berikutnya dan memasukkannya ke gudang tanpa mengirim isian ke model.

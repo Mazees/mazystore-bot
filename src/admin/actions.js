@@ -27,10 +27,11 @@ export async function executeOrderAction(api, order, pending, autoPayment) {
   if (pending.action !== 'cancel' || order.payment_method !== 'autogopay') return api.action(order.id,action);
   const updated = await autoPayment.cancel(order,action);
   if (updated.status === 'cancelled') return updated;
-  const message = ['processing','completed','refund_pending','refunded'].includes(updated.status)
+  const paid = ['processing','completed','refund_pending','refunded'].includes(updated.status);
+  const message = paid
     ? 'Pembayaran sudah terverifikasi. Gunakan alur refund jika perlu mengembalikan dana.'
     : 'Pembatalan QRIS belum dikonfirmasi AutoGoPay. Cek status transaksi di dashboard sebelum mencoba lagi.';
-  throw Object.assign(new Error(message), {status:409,code:'API_AUTOGOPAY_CANCEL',orderId:order.id});
+  throw Object.assign(new Error(message), {status:409,code:'API_AUTOGOPAY_CANCEL',orderId:order.id,uncertain:!paid});
 }
 export async function notifyOrderAction(api, updated, pending, send, adminUsername) {
   const content = pending.action === 'approve' && updated.delivery_mode !== 'auto'

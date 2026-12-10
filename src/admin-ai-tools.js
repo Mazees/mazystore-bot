@@ -257,10 +257,18 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
     });
   return {
     definitions:defs,
-    tools: run => [...defs].map(([name,def])=>createTool({
-      name,description:def.description,
-      inputSchema:{type:'object',properties:def.properties,required:def.required,additionalProperties:false},
-      execute:args=>run(name,def,args)
-    }))
+    tools: run => [...defs].map(([name,def])=>{
+      const itemSchema={type:'object',properties:def.properties,required:def.required,additionalProperties:false};
+      return createTool({
+        name,description:def.description+' Untuk beberapa target, kirim hanya items berisi 1–20 argumen tool ini.',
+        inputSchema:{type:'object',properties:{...def.properties,items:{type:'array',items:itemSchema,minItems:1,maxItems:20}},additionalProperties:false},
+        execute:(args,{callId})=>{
+          if(args.items ? Object.keys(args).length!==1 : def.required.some(key=>!Object.hasOwn(args,key))){
+            return {status:'gagal',message:'Isi seluruh argumen wajib atau kirim items tanpa argumen tunggal.'};
+          }
+          return run(name,def,args,callId);
+        },
+      });
+    })
   };
 }
