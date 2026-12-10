@@ -35,7 +35,7 @@ export class BuyerNavigation {
     const requestProof = (notice='') => this.transport.requestProof(message.jid,c.order,{notice,sourceCard:message.menuCard});
     const help = () => commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
     const commands=(question,entries,orderId=null)=>this.menus.create(message.jid,{buyer:c.buyer,route:'command',question,options:entries,orderId,version:orderId ? c.order?.version : undefined,view:{stage:c.session.stage,categoryId:c.session.categoryId,variantId:c.session.variantId},edit:message.menuCard,page:message.navigationPage});
-    const paymentMenu=o=>({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah bayar, kirim foto bukti di bot ini.']),options:[{label:'Kirim Bukti Pembayaran',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
+    const paymentMenu=o=>o.payment_method==='autogopay'?({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Bayar QRIS. Status diperiksa otomatis.']),options:[{label:'Cek pembayaran',command:'/pesanan'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version}):({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah bayar, kirim foto bukti di bot ini.']),options:[{label:'Kirim Bukti Pembayaran',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
     const active = async () => {
       if (!c.order) return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');
@@ -149,7 +149,8 @@ export class BuyerNavigation {
     if (command === '/batal') {
       if (!c.order) return info('Tidak ada pesanan aktif.');
       if (['awaiting_payment','awaiting_proof','review'].includes(c.order.status)) {
-        const updated = await action('cancel');
+        const updated = c.order.payment_method==='autogopay' ? await this.transport.autoPayment.cancel(c.order) : await action('cancel');
+        if(updated.status!=='cancelled')return info('Pembatalan belum dikonfirmasi. Periksa /pesanan.');
         await save({ stage: 'menu' });
         await notice(renderMessage('ORDER DIBATALKAN BUYER', [orderText(updated)]));
         return this.transport.proofResult(message.jid,updated.id,'Pesanan dibatalkan. Jika sudah terlanjur membayar, ketik /chat dan kirim bukti langsung ke admin.');
@@ -165,6 +166,7 @@ export class BuyerNavigation {
     }
     if (command === '/done') {
       if (!c.order) return info('Belum ada order aktif. Ketik /menu.');
+      if(c.order.payment_method==='autogopay')return active();
       if(c.order.status==='awaiting_payment' && !message.buttonAction)return paymentNavigation(c.order);
       if (c.order.status === 'awaiting_payment') {
         const updated = await action('done');

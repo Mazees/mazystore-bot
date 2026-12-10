@@ -21,5 +21,5 @@ export function loadConfig(env = process.env) {
   const qris = (env.QRIS_PAYLOAD || (env.QRIS_PAYLOAD_FILE ? readFileSync(resolve(env.QRIS_PAYLOAD_FILE), 'utf8') : '')).trim();
   if (!qris) throw new Error('Isi QRIS_PAYLOAD atau QRIS_PAYLOAD_FILE di .env.');
   const { merchant } = validateQris(qris, env.EXPECTED_MERCHANT || 'MZ STORE');
-  return {botToken:env.TELEGRAM_BOT_TOKEN,adminId:'tg:'+env.ADMIN_TELEGRAM_ID,adminUsername:env.ADMIN_TELEGRAM_USERNAME,accountId:env.CLOUDFLARE_ACCOUNT_ID,databaseId:env.CLOUDFLARE_DATABASE_ID,apiToken:env.CLOUDFLARE_API_TOKEN,dataKey:env.DATA_KEY,dataDir:resolve(env.TELEGRAM_DATA_DIR || 'data/telegram'),qris,merchant,maxQuantity,maxImageBytes,groupAiDailyLimit,logLevel:env.LOG_LEVEL || 'info'};
+  return {autogopayKey:env.AUTOGOPAY_API_KEY?.trim() || '',botToken:env.TELEGRAM_BOT_TOKEN,adminId:'tg:'+env.ADMIN_TELEGRAM_ID,adminUsername:env.ADMIN_TELEGRAM_USERNAME,accountId:env.CLOUDFLARE_ACCOUNT_ID,databaseId:env.CLOUDFLARE_DATABASE_ID,apiToken:env.CLOUDFLARE_API_TOKEN,dataKey:env.DATA_KEY,dataDir:resolve(env.TELEGRAM_DATA_DIR || 'data/telegram'),qris,merchant,maxQuantity,maxImageBytes,groupAiDailyLimit,logLevel:env.LOG_LEVEL || 'info'};
 }

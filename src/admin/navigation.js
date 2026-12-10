@@ -218,6 +218,7 @@ export class AdminNavigation {
       const summary = await this.api.adminSummary();
       body = `*PERLU DITANGANI*\nPembayaran: *${summary.review}* menunggu verifikasi\nPembatalan: *${summary.cancellations}* permintaan\nSedang diproses: *${summary.processing}* pesanan\n\n${choices([
         { type: 'go', screen: 'orderGroups', label: 'Pesanan & pembayaran' },
+        { type: 'go', screen: 'paymentSettings', label: 'Pengaturan pembayaran' },
         { type: 'go', screen: 'categories', label: 'Kelola katalog' },
         { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
         { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
@@ -225,6 +226,11 @@ export class AdminNavigation {
         { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
       if (this.ai) choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
+    } else if (s.screen === 'paymentSettings') {
+      path += ' › Pengaturan pembayaran';
+      const enabled=await this.transport.autoPayment.enabled();
+      body='GoPay Merchant: '+(enabled?'ON':'OFF (manual)')+'\nAPI key: '+(this.transport.autoPayment.config.autogopayKey?'Tersedia':'Belum diatur')+'\nBerlaku untuk pesanan baru.';
+      choices([{type:'toggleAutoGoPay',enabled:!enabled,label:enabled?'Nonaktifkan AutoGoPay':'Aktifkan AutoGoPay'}]);
     } else if (s.screen === 'aiSettings' && this.ai) {
       path += ' › Pengaturan AI';
       const settings = this.ai.settings();
@@ -415,6 +421,10 @@ export class AdminNavigation {
 
   async select(ctx, option, event) {
     const s = ctx.state;
+    if(option.type==='toggleAutoGoPay'){
+      try{await this.transport.autoPayment.setEnabled(option.enabled===true);}catch(error){return this.show(ctx,{screen:'paymentSettings',back:{screen:'home'}},error.message);}
+      return this.show(ctx,{screen:'paymentSettings',back:{screen:'home'}},'Pengaturan tersimpan.');
+    }
     if (option.type==='promoteCategory') {
       try { await this.promotions.content({categoryId:s.categoryId,description:''}); }
       catch(error){return this.show(ctx,location(s),error.message);}

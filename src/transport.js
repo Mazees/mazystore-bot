@@ -117,6 +117,13 @@ export class Transport {
     return this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
   }
   async payment(jid, order, id, menu = null) {
+    if(order.payment_method==='autogopay'){
+      const p=await this.autoPayment.generate(order);
+      await this.autoPayment.reconcile(p);
+      const current=await this.api.order(order.id);
+      if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
+      return this.menus.create(jid,menu,await renderQris(p.qr_string));
+    }
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
     const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, kirim foto bukti pembayaran.']);

@@ -211,8 +211,8 @@ export async function storeRequest(db, pathName, method, body) {
       }
       const orderId = `MZ-${(await hash(data.key)).slice(0, 16).toUpperCase()}`;
       try {
-        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode)
-          SELECT ?,?,?,v.id,c.name,v.name,v.terms,v.price,?,v.price * ?,'awaiting_payment',?,v.delivery_mode
+        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode,payment_method)
+          SELECT ?,?,?,v.id,c.name,v.name,v.terms,v.price,?,v.price * ?,'awaiting_payment',?,v.delivery_mode,CASE WHEN (SELECT enabled FROM payment_settings WHERE id=1)=1 THEN 'autogopay' ELSE 'manual' END
           FROM variants v JOIN categories c ON c.id=v.category_id WHERE v.id=? AND c.deleted=0 AND (v.delivery_mode='auto' OR v.ready=1) AND v.archived=0 AND v.price=? AND v.terms=? AND (? IS NULL OR v.delivery_mode=?)`,
         orderId, data.key, data.buyer, data.quantity, data.quantity, data.qrisVersion, data.variantId, data.expectedPrice, data.expectedTerms, data.expectedDeliveryMode || null, data.expectedDeliveryMode || null).run();
       } catch (error) {
@@ -242,6 +242,7 @@ export async function storeRequest(db, pathName, method, body) {
       const admin = data.actor === 'admin';
       if (!admin && data.actor !== order.buyer) fail(403, 'Bukan pemilik order.');
       if (data.expectedVersion !== undefined && (!Number.isSafeInteger(data.expectedVersion) || data.expectedVersion !== order.version)) fail(409, 'Order berubah. Buka detail terbaru.');
+      if (order.payment_method === 'autogopay' && ['done','submit_proof','proof_sent','reject_proof','approve','cancel','request_cancel'].includes(data.action)) fail(409, 'Pesanan AutoGoPay harus diverifikasi atau dibatalkan melalui provider.');
       const transitions = {
         done: { from: ['awaiting_payment'], to: 'awaiting_proof', admin: false },
         submit_proof: { from: ['awaiting_proof'], to: 'review', admin: false, extra: ",proof_relay='pending',cancel_requested=0" },

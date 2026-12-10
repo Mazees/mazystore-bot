@@ -101,3 +101,7 @@ Bot memakai long polling dan menyimpan offset update setelah penanganan selesai.
 Direktori default Telegram adalah `data/telegram`. Jangan menyalin bot.sqlite WA ke sana. Cadangkan direktori tersebut dan DATA_KEY secara terpisah. `npm run backup` membuat backup SQLite Telegram; perintah itu tidak mengekspor D1. Konfigurasi Wrangler lokal dan `.env` diabaikan Git.
 
 Rollback kode WhatsApp tersedia pada branch cadangan pengguna, dengan konfigurasi dan direktori WA lama. Jangan menjalankan kedua versi bersamaan terhadap transaksi aktif yang sama. Kredensial Telegram dan Cloudflare tidak dicetak ke log atau dimasukkan ke repo.
+
+## AutoGoPay (GoPay Merchant)
+
+Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and configure the dashboard HTTPS callback to `/webhook/autogopay`. Admin → Pengaturan pembayaran toggles the method for new orders only (default OFF). Status is also checked every 30 seconds. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.
