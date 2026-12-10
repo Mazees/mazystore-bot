@@ -15,7 +15,7 @@ import { TelegramUpdates } from './updates.js';
 
 const config=loadConfig(),logger=pino({level:config.logLevel});
 const local=new LocalStore(config.dataDir,config.dataKey),api=new StoreApi(config),client=new Telegram(config.botToken),transport=new Transport(local,api,config);
-const autoPayment=new AutoPayment(api,transport,config);transport.autoPayment=autoPayment;
+const autoPayment=new AutoPayment(api,transport,config,details=>logger.warn(details,'AutoGoPay verification'));transport.autoPayment=autoPayment;
 const status={telegram:false,database:false,stopping:false};
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
