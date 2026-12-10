@@ -34,7 +34,13 @@ export class BuyerNavigation {
     const info = (value, title = 'MAZY STORE · INFO') => commands(renderMessage(title, [value]), [{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'},{label:'Hubungi admin',command:'/chat'}]);
     const requestProof = (notice='') => this.transport.requestProof(message.jid,c.order,{notice,sourceCard:message.menuCard});
     const help = () => commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
-    const commands=(question,entries,orderId=null)=>this.menus.create(message.jid,{buyer:c.buyer,route:'command',question,options:entries,orderId,version:orderId ? c.order?.version : undefined,view:{stage:c.session.stage,categoryId:c.session.categoryId,variantId:c.session.variantId},edit:message.menuCard,page:message.navigationPage});
+    const commands=async(question,entries,orderId=null)=>{
+      const retired=c.order?.payment_method==='autogopay' && ['processing','completed','cancelled','refunded','refund_pending'].includes(c.order.status) && (orderId===c.order.id || message.boundOrderId===c.order.id || command==='/sudahbayar' || command==='/batal');
+      const oldPhoto=retired && message.boundOrderId===c.order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
+      const sent=await this.menus.create(message.jid,{buyer:c.buyer,route:'command',question,options:entries,orderId,version:orderId ? c.order?.version : undefined,view:{stage:c.session.stage,categoryId:c.session.categoryId,variantId:c.session.variantId},...(retired?{banner:false}:{}),edit:retired && message.menuCard?.kind==='photo'?undefined:message.menuCard,page:message.navigationPage});
+      if(retired)await this.transport.retirePaymentCards(message.jid,c.order,oldPhoto);
+      return sent;
+    };
     const paymentMenu=o=>o.payment_method==='autogopay'?({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Scan QRIS dan bayar sesuai nominal. Setelah pembayaran berhasil, pilih Sudah Bayar untuk memeriksa transaksi.']),options:[{label:'Sudah Bayar',command:'/sudahbayar'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version}):({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah bayar, kirim foto bukti di bot ini.']),options:[{label:'Kirim Bukti Pembayaran',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
     const active = async () => {

@@ -68,7 +68,7 @@ export class AutoPayment {
     const order=await this.api.order(p.order_id);
     if(state==='settlement' && order.delivery_mode==='auto')this.api.onDelivery?.();
     const message=renderMessage('MAZY STORE · PEMBAYARAN',[ 'ID: '+order.id, state==='settlement'?'Pembayaran terverifikasi. Pesanan diproses. /pesanan untuk melihat status.':'QRIS berakhir atau dibatalkan. Silakan buat pesanan baru.']);
-    await this.transport.text(order.buyer,message,key+':buyer');
+    // The buyer's status card is rendered by the interactive handler; no duplicate notice.
     await this.transport.text(this.config.adminId,message,key+':admin',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'});
   }
   async cancel(order){

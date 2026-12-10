@@ -121,12 +121,32 @@ export class Transport {
       const p=await this.autoPayment.generate(order);
       const current=await this.api.order(order.id);
       if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
-      return this.menus.create(jid,menu,await renderQris(p.qr_string));
+      const sent=await this.menus.create(jid,menu,await renderQris(p.qr_string));
+      const key='autogopay:cards:'+order.id;
+      const ids=this.store.authGet(key) || [];
+      this.store.authSet(key,[...new Set([...ids,sent.id])].slice(-30));
+      return sent;
     }
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
     const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, kirim foto bukti pembayaran.']);
     this.store.enqueue(id, jid, {kind:'qris',total:order.total,caption,menu:menu ? {...menu,banner:false} : null,context:null});
+  }
+  async retirePaymentCards(jid,order,sourceCard){
+    if(order.buyer!==jid || order.payment_method!=='autogopay' || order.status==='awaiting_payment')return;
+    const key='autogopay:cards:'+order.id;
+    const ids=new Set(this.store.authGet(key) || []);
+    if(sourceCard?.kind==='photo' && sourceCard.id)ids.add(String(sourceCard.id));
+    const remaining=[];
+    for(const id of ids){
+      try{await this.client.call('deleteMessage',{chat_id:telegramId(jid),message_id:Number(id)});}
+      catch{
+        // Telegram may refuse deletion of older messages. Remove payment buttons and mark the card obsolete.
+        try{await this.client.call('editMessageCaption',{chat_id:telegramId(jid),message_id:Number(id),caption:'QRIS tidak berlaku lagi. Gunakan kartu status pesanan terbaru.',reply_markup:{inline_keyboard:[]}});}
+        catch{remaining.push(id);}
+      }
+    }
+    this.store.authSet(key,remaining);
   }
   async image(jid, buffer, caption, context = null) {
     if (!this.client) throw new Error('Telegram belum tersambung.');
