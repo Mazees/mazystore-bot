@@ -14,10 +14,15 @@ export class AutoGoPay {
       headers: { Authorization: 'Bearer ' + this.apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
     });
-    const result = await response.json();
-    if (!response.ok || result.success !== true || !result.data)
-      throw new Error('Permintaan AutoGoPay gagal: HTTP ' + response.status);
-    return result.data;
+    let result;
+    try { result = await response.json(); } catch {
+      throw Object.assign(new Error('Respons AutoGoPay bukan JSON.'), {code:'AUTOGOPAY_JSON',status:response.ok?503:response.status});
+    }
+    if (!response.ok || result?.success === false || !result || typeof result !== 'object')
+      throw Object.assign(new Error('Permintaan AutoGoPay gagal.'), {code:'AUTOGOPAY_'+path.split('/').at(-1).toUpperCase(),status:response.ok?503:response.status});
+    if(path==='/qris/generate' && (result.success!==true || !result.data))
+      throw Object.assign(new Error('Respons generate tidak valid.'),{code:'AUTOGOPAY_GENERATE_FORMAT',status:503});
+    return result.data ?? result;
   }
   async generate(amount) {
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10000000)
@@ -48,8 +53,7 @@ export class AutoGoPay {
 export function matchesPaidWebhook(payload, payment) {
   const tx = payload?.transaction;
   return Boolean(payment && tx && payload.event === 'transaction.received' &&
-    tx.payment_method === 'QRIS' && tx.status === 'PAID' &&
-    tx.transaction_id === payment.transaction_id &&
-    tx.order_id === payment.provider_order_id &&
+    tx.payment_type === 'qris' && tx.status === 'settlement' && tx.currency === 'IDR' &&
+    tx.id === payment.transaction_id &&
     Number.isSafeInteger(tx.amount) && tx.amount === payment.amount);
 }
