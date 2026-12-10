@@ -36,7 +36,7 @@ export class TelegramUpdates {
         await this.bot.handle(event);
       }
     } catch(error) {
-      this.report({code:error.code || 'TELEGRAM_REQUEST',status:error.status || 0});
+      this.report({code:error.code || 'TELEGRAM_REQUEST',status:error.status || 0,operation:callback?'callback':text==='/menu'?'catalog':text==='/pesanan'?'order':'message',errorType:error.name,location:String(error.stack || '').split('\n').slice(1,4).map(line=>line.trim()).filter(line=>/^at /.test(line)).join(' | ')});
       await this.transport.text(buyer,error.status && error.status<500 || error.message?.startsWith('Gambar terlalu besar')?error.message:'Permintaan belum dapat dipastikan. Periksa pesanan sebelum mengulang tindakan.',seen+':error');
     }
     this.local.markSeen(seen);
