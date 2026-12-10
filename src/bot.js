@@ -32,7 +32,7 @@ export class StoreBot {
       owner.session.mode='admin';return this.admin.handle(message,owner);
     }
     if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
-    const buyerEntry=['/start','/menu','/pesanan','/chat'].includes(command);
+    const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
     return this.buyer.handle({...message,customer:owner});
   }

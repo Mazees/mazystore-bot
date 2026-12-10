@@ -119,7 +119,6 @@ export class Transport {
   async payment(jid, order, id, menu = null) {
     if(order.payment_method==='autogopay'){
       const p=await this.autoPayment.generate(order);
-      try { await this.autoPayment.reconcile(p); } catch { /* Status lookup failure must not hide the existing QRIS. */ }
       const current=await this.api.order(order.id);
       if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
       return this.menus.create(jid,menu,await renderQris(p.qr_string));

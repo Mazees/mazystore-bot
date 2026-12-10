@@ -1,10 +1,10 @@
-import { AutoGoPay, matchesPaidWebhook } from './autogopay.js';
+import { AutoGoPay } from './autogopay.js';
 import { renderMessage } from './ui.js';
 
 export class AutoPayment {
   constructor(api, transport, config, report = () => {}) {
     this.api=api; this.db=api.db; this.transport=transport; this.config=config;
-    this.report=report; this.gateway=new AutoGoPay(config.autogopayKey); this.running=false;
+    this.report=report; this.gateway=new AutoGoPay(config.autogopayKey); this.checks=new Map();
   }
   sql(query,...args){return this.db.prepare(query).bind(...args);}
   async enabled(){return Boolean((await this.sql('SELECT enabled FROM payment_settings WHERE id=1').first())?.enabled);}
@@ -29,36 +29,36 @@ export class AutoPayment {
     return p;
   }
   async reconcile(p){
-    if(!p?.transaction_id || p.state!=='pending')return;
+    if(!p?.transaction_id || p.state!=='pending')return 'unavailable';
     let data;
     try { data=await this.gateway.status(p.transaction_id); } catch(error) {
       this.report({event:'autogopay_status_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
-      return;
+      return 'unavailable';
     }
     data=data?.transaction ?? data;
+    if(!data || typeof data!=='object')return 'unavailable';
     // Fail closed if the provider does not identify this exact transaction and amount.
     const state=data.transaction_status ?? data.status;
     const transactionId=data.transaction_id ?? data.id;
     if(transactionId!==p.transaction_id || (data.order_id!==undefined && data.order_id!==p.provider_order_id) || (data.amount!==undefined && data.amount!==p.amount) || (data.currency!==undefined && data.currency!=='IDR') || (state==='settlement' && data.amount!==p.amount)) {
       this.report({event:'autogopay_status_mismatch',orderId:p.order_id,fields:Object.keys(data || {}),idMatches:transactionId===p.transaction_id,amountMatches:data.amount===p.amount});
-      return;
+      return 'unavailable';
     }
-    if(!['settlement','expire','cancel'].includes(state))return;
-    return this.applyVerified(p,state);
+    if(state==='pending')return 'pending';
+    if(!['settlement','expire','cancel'].includes(state))return 'unavailable';
+    await this.applyVerified(p,state);
+    return state;
   }
-  async webhook(payload, rawBody, signature){
-    if(!this.gateway.verify(rawBody,signature))return false;
-    const tx=payload?.transaction;
-    if(payload?.event!=='transaction.received' || tx?.status!=='settlement')return true;
-    if(typeof tx.id!=='string' || !tx.id)return true;
-    const p=await this.sql('SELECT * FROM autogopay_payments WHERE transaction_id=?',tx.id).first();
-    if(!matchesPaidWebhook(payload,p)){
-      this.report({event:'autogopay_webhook_unmatched',matchedId:Boolean(p),orderId:p?.order_id});
-      return true;
-    }
-    if(p.state==='pending')await this.applyVerified(p,'settlement');
-    else if(p.state!=='settlement')this.report({event:'autogopay_late_payment',orderId:p.order_id,state:p.state});
-    return true;
+  async check(order){
+    if(order.payment_method!=='autogopay' || order.status!=='awaiting_payment')return 'changed';
+    const p=await this.payment(order.id);
+    if(p?.state!=='pending')return 'unavailable';
+    const now=Date.now(), last=this.checks.get(order.id);
+    if(last && now-last<5000)return 'cooldown';
+    if(this.checks.size>=1000)for(const [id,time] of this.checks)if(now-time>=5000)this.checks.delete(id);
+    if(this.checks.size>=1000)return 'cooldown';
+    this.checks.set(order.id,now);
+    return this.reconcile(p);
   }
   async applyVerified(p,state){
     const next=state==='settlement'?'processing':'cancelled';
@@ -78,16 +78,11 @@ export class AutoPayment {
   async cancel(order){
     const p=await this.payment(order.id);
     if(p?.state!=='pending')throw Error('Status QRIS belum pasti. Hubungi admin.');
-    await this.gateway.cancel(p.transaction_id);
-    await this.reconcile(p);
+    const state=await this.reconcile(p);
+    if(state==='pending'){
+      await this.gateway.cancel(p.transaction_id);
+      await this.reconcile(p);
+    }
     return this.api.order(order.id);
-  }
-  async tick(){
-    if(this.running || !this.config.autogopayKey)return;
-    this.running=true;
-    try{
-      const {results}=await this.sql("SELECT * FROM autogopay_payments WHERE state='pending' ORDER BY created_at LIMIT 100").all();
-      for(const p of results){try{await this.reconcile(p);}catch{/* Retry status only on next tick. */}}
-    }finally{this.running=false;}
   }
 }

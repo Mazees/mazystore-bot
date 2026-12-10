@@ -1,5 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
 const BASE_URL = 'https://v1-gateway.autogopay.site';
 
 export class AutoGoPay {
@@ -42,18 +40,4 @@ export class AutoGoPay {
     if (typeof transactionId !== 'string' || !transactionId) throw new Error('ID transaksi tidak valid.');
     return this.request('/qris/cancel', { transaction_id: transactionId });
   }
-  verify(rawBody, signature) {
-    if (!this.apiKey || !Buffer.isBuffer(rawBody) || typeof signature !== 'string' ||
-        !/^[a-fA-F0-9]{64}$/.test(signature)) return false;
-    const expected = createHmac('sha256', this.apiKey).update(rawBody).digest();
-    return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
-  }
-}
-
-export function matchesPaidWebhook(payload, payment) {
-  const tx = payload?.transaction;
-  return Boolean(payment && tx && payload.event === 'transaction.received' &&
-    tx.payment_type === 'qris' && tx.status === 'settlement' && tx.currency === 'IDR' &&
-    tx.id === payment.transaction_id &&
-    Number.isSafeInteger(tx.amount) && tx.amount === payment.amount);
 }

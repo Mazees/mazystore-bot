@@ -6,6 +6,7 @@ export const buyerCommands = [
   {command:'pesanan',description:'Lihat pesanan aktif'},
   {command:'chat',description:'Hubungi admin'},
   {command:'done',description:'Lanjutkan pengiriman bukti pembayaran'},
+  {command:'sudahbayar',description:'Periksa pembayaran AutoGoPay'},
   {command:'batal',description:'Batalkan pesanan sebelum pembayaran disetujui'},
   {command:'setujui',description:'Setujui penawaran refund'},
   {command:'id',description:'Lihat ID Telegram akunmu'},

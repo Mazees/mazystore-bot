@@ -27,13 +27,13 @@ const runDelivery=()=>status.stopping?Promise.resolve():delivery.tick().catch(()
 api.onDelivery=()=>{delivery.requested=true;void runDelivery();};
 const port=Number(process.env.PORT || process.env.SERVER_PORT || 3000);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT tidak valid.');
-const server=createApp(status,autoPayment).listen(port,process.env.HOST || '0.0.0.0',()=>logger.info({port},'Express aktif'));
+const server=createApp(status).listen(port,process.env.HOST || '0.0.0.0',()=>logger.info({port},'Express aktif'));
 server.on('error',()=>{logger.error('Express gagal memakai PORT.');void shutdown(1);});
 async function probe(){try{await api.health();status.database=true;}catch{status.database=false;}}
 const flush=()=>status.stopping?Promise.resolve():transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));
 let flushScheduled=false;
 local.onEnqueue=()=>{if(flushScheduled || status.stopping)return;flushScheduled=true;setImmediate(()=>{flushScheduled=false;void flush();});};
-const timers=[setInterval(()=>{if(!status.stopping)void autoPayment.tick().catch(()=>logger.warn('AutoGoPay status belum dapat diperiksa.'));},30000),setInterval(()=>{void flush();},100),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
+const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
 let polling=false,closing=false;
 async function poll() {
   polling=true;
@@ -57,7 +57,7 @@ async function shutdown(code=0) {
   for(const timer of timers)clearInterval(timer);
   server.close();
   await Promise.all([adminAi.stop(),groupAi.stop()]);
-  while(polling||transport.draining||delivery.running||autoPayment.running)await new Promise(resolve=>setTimeout(resolve,50));
+  while(polling||transport.draining||delivery.running)await new Promise(resolve=>setTimeout(resolve,50));
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
