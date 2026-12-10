@@ -1,4 +1,4 @@
-import { AutoGoPay } from './autogopay.js';
+import { AutoGoPay, verifiedStatus } from './autogopay.js';
 import { renderMessage } from './ui.js';
 
 export class AutoPayment {
@@ -35,17 +35,13 @@ export class AutoPayment {
       this.report({event:'autogopay_status_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
       return 'unavailable';
     }
-    data=data?.transaction ?? data;
-    if(!data || typeof data!=='object')return 'unavailable';
-    // Fail closed if the provider does not identify this exact transaction and amount.
-    const state=data.transaction_status ?? data.status;
-    const transactionId=data.transaction_id ?? data.id;
-    if(transactionId!==p.transaction_id || (data.order_id!==undefined && data.order_id!==p.provider_order_id) || (data.amount!==undefined && data.amount!==p.amount) || (data.currency!==undefined && data.currency!=='IDR') || (state==='settlement' && data.amount!==p.amount)) {
-      this.report({event:'autogopay_status_mismatch',orderId:p.order_id,fields:Object.keys(data || {}),idMatches:transactionId===p.transaction_id,amountMatches:data.amount===p.amount});
+    const state=verifiedStatus(data,p);
+    if(!state){
+      const d=data?.transaction ?? data;
+      this.report({event:'autogopay_status_mismatch',orderId:p.order_id,fields:Object.keys(d || {}),idMatches:(d?.transaction_id ?? d?.id)===p.transaction_id,amountPresent:d?.amount!==undefined});
       return 'unavailable';
     }
     if(state==='pending')return 'pending';
-    if(!['settlement','expire','cancel'].includes(state))return 'unavailable';
     await this.applyVerified(p,state);
     return state;
   }
@@ -80,8 +76,14 @@ export class AutoPayment {
     if(p?.state!=='pending')throw Error('Status QRIS belum pasti. Hubungi admin.');
     const state=await this.reconcile(p);
     if(state==='pending'){
-      await this.gateway.cancel(p.transaction_id);
-      await this.reconcile(p);
+      try {
+        const response=await this.gateway.cancel(p.transaction_id);
+        if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel');
+        else await this.reconcile(p);
+      } catch(error) {
+        this.report({event:'autogopay_cancel_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
+        await this.reconcile(p);
+      }
     }
     return this.api.order(order.id);
   }

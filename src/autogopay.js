@@ -16,11 +16,11 @@ export class AutoGoPay {
     try { result = await response.json(); } catch {
       throw Object.assign(new Error('Respons AutoGoPay bukan JSON.'), {code:'AUTOGOPAY_JSON',status:response.ok?503:response.status});
     }
-    if (!response.ok || result?.success === false || !result || typeof result !== 'object')
+    if (!response.ok || result?.success !== true || !result || typeof result !== 'object')
       throw Object.assign(new Error('Permintaan AutoGoPay gagal.'), {code:'AUTOGOPAY_'+path.split('/').at(-1).toUpperCase(),status:response.ok?503:response.status});
     if(path==='/qris/generate' && (result.success!==true || !result.data))
       throw Object.assign(new Error('Respons generate tidak valid.'),{code:'AUTOGOPAY_GENERATE_FORMAT',status:503});
-    return result.data ?? result;
+    return result.data ?? null;
   }
   async generate(amount) {
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > 10000000)
@@ -40,4 +40,21 @@ export class AutoGoPay {
     if (typeof transactionId !== 'string' || !transactionId) throw new Error('ID transaksi tidak valid.');
     return this.request('/qris/cancel', { transaction_id: transactionId });
   }
+}
+
+ // The status endpoint is scoped to the stored transaction_id in its request.
+ // Generate already verifies the amount. Any echoed fields must agree.
+export function verifiedStatus(response, payment) {
+  const d=response?.transaction ?? response;
+  if (!d || typeof d!=='object' || Array.isArray(d) || !payment?.transaction_id) return null;
+  const state=d.transaction_status ?? d.status;
+  if (!['pending','settlement','expire','cancel'].includes(state)) return null;
+  if (d.transaction_status!==undefined && d.status!==undefined && d.transaction_status!==d.status) return null;
+  for (const id of [d.transaction_id,d.id]) if(id!==undefined && id!==payment.transaction_id) return null;
+  if(d.order_id!==undefined && d.order_id!==payment.provider_order_id) return null;
+  if(d.amount!==undefined && d.amount!==payment.amount && d.amount!==String(payment.amount)) return null;
+  if(d.currency!==undefined && d.currency!=='IDR') return null;
+  // Require explicit matching transaction identity for settlement; do not infer from amount alone.
+  if(state==='settlement' && (d.transaction_id ?? d.id)!==payment.transaction_id) return null;
+  return state;
 }
