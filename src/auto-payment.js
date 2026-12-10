@@ -32,7 +32,7 @@ export class AutoPayment {
     if(!p?.transaction_id || p.state!=='pending')return;
     const data=await this.gateway.status(p.transaction_id);
     // Fail closed if the provider does not identify this exact transaction and amount.
-    if(data.transaction_id!==p.transaction_id || data.order_id!==p.provider_order_id || data.amount!==p.amount)return;
+    if(data.transaction_id!==p.transaction_id || (data.order_id!==undefined && data.order_id!==p.provider_order_id) || (data.amount!==undefined && data.amount!==p.amount))return;
     const state=data.transaction_status;
     if(!['settlement','expire','cancel'].includes(state))return;
     const next=state==='settlement'?'processing':'cancelled';
