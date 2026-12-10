@@ -7,6 +7,7 @@ import { orderActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
 import { telegramId, format, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
+import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 
 
 export class Transport {
@@ -109,6 +110,7 @@ export class Transport {
       return this.send(jid,{text,markup:mainKeyboard});
     }
     if(!admin) {
+      if(order.payment_method==='autogopay')await this.retirePaymentCards(jid,order);
       const options = [
         ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
         ...(['awaiting_payment','awaiting_proof','review'].includes(order.status) ? [{label:'Batalkan pesanan',command:'/batal'}] : []),
@@ -121,24 +123,31 @@ export class Transport {
     return this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
   }
   async payment(jid, order, id, menu = null) {
+    const deadline=paymentDeadline(order);
+    const expired=()=>this.send(jid,{text:'Batas waktu pembayaran habis. Jangan bayar QRIS pesanan ini. Gunakan /pesanan untuk melihat status.'});
+    if(Date.now()>=deadline)return expired();
     if(order.payment_method==='autogopay'){
       const p=await this.autoPayment.generate(order);
       const current=await this.api.order(order.id);
       if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
-      const sent=await this.menus.create(jid,menu,await renderQris(p.qr_string));
-      const key='autogopay:cards:'+order.id;
-      const ids=this.store.authGet(key) || [];
-      this.store.authSet(key,[...new Set([...ids,sent.id])].slice(-30));
+      const image=await renderQris(p.qr_string);
+      if(Date.now()>=deadline)return expired();
+      const sent=await this.menus.create(jid,menu,image);
+      this.rememberPaymentCard('autogopay:cards:'+order.id,sent.id);
       return sent;
     }
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
-    const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, 'Setelah membayar, kirim foto bukti pembayaran.']);
-    this.store.enqueue(id, jid, {kind:'qris',total:order.total,caption,menu:menu ? {...menu,banner:false} : null,context:null});
+    const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, paymentDeadlineText(order), 'Setelah membayar, kirim foto bukti pembayaran.']);
+    this.store.enqueue(id, jid, {kind:'qris',orderId:order.id,deadline,total:order.total,caption,menu:menu ? {...menu,banner:false} : null,context:null});
+  }
+  rememberPaymentCard(key,id){
+    const ids=this.store.authGet(key) || [];
+    this.store.authSet(key,[...new Set([...ids,id])].slice(-30));
   }
   async retirePaymentCards(jid,order,sourceCard){
-    if(order.buyer!==jid || order.payment_method!=='autogopay' || order.status==='awaiting_payment')return;
-    const key='autogopay:cards:'+order.id;
+    if(order.buyer!==jid || order.status==='awaiting_payment')return;
+    const key=(order.payment_method==='autogopay'?'autogopay:cards:':'manual:qris:cards:')+order.id;
     const ids=new Set(this.store.authGet(key) || []);
     if(sourceCard?.kind==='photo' && sourceCard.id)ids.add(String(sourceCard.id));
     const remaining=[];
@@ -150,7 +159,7 @@ export class Transport {
         catch{remaining.push(id);}
       }
     }
-    this.store.authSet(key,remaining);
+    this.store.authSet(key,remaining.length ? remaining : null);
   }
   async image(jid, buffer, caption, context = null) {
     if (!this.client) throw new Error('Telegram belum tersambung.');
@@ -168,6 +177,7 @@ export class Transport {
     try {
       let job;
       while (this.client && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
+        if(job.payload.kind==='qris' && Date.now()>=job.payload.deadline){this.store.setStatus(job.id,'retired');continue;}
         if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 100;
         if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
         let content;
@@ -191,6 +201,7 @@ export class Transport {
           }
           const sent = job.payload.kind==='qris' && job.payload.menu ? await this.menus.create(job.jid,job.payload.menu,content.image) : job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience,job.payload.context.proofReason) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
           if (!sent?.id) throw new Error('No Telegram message id');
+          if(job.payload.kind==='qris' && job.payload.orderId)this.rememberPaymentCard('manual:qris:cards:'+job.payload.orderId,sent.id);
 
           this.store.setStatus(job.id, job.payload.context ? 'mapping' : 'sent', sent.id);
           if(job.payload.kind==='delivery')await this.api.delivery(job.payload.orderId,{mode:'sent',waId:job.payload.waId});

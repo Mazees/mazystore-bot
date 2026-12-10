@@ -1,5 +1,6 @@
 import { AutoGoPay, verifiedStatus } from './autogopay.js';
 import { renderMessage } from './ui.js';
+import { expiryReason } from './payment-deadline.js';
 
 export class AutoPayment {
   constructor(api, transport, config, report = () => {}) {
@@ -28,7 +29,7 @@ export class AutoPayment {
     if(p?.state!=='pending' || !p.qr_string)throw Error('QRIS belum tersedia. Hubungi admin; jangan bayar QRIS lain.');
     return p;
   }
-  async reconcile(p,reason){
+  async reconcile(p,action){
     if(!p?.transaction_id || p.state!=='pending')return 'unavailable';
     let data;
     try { data=await this.gateway.status(p.transaction_id); } catch(error) {
@@ -42,7 +43,7 @@ export class AutoPayment {
       return 'unavailable';
     }
     if(state==='pending')return 'pending';
-    await this.applyVerified(p,state,state==='cancel'?reason:undefined);
+    await this.applyVerified(p,state,action);
     return state;
   }
   async check(order){
@@ -56,19 +57,25 @@ export class AutoPayment {
     this.checks.set(order.id,now);
     return this.reconcile(p);
   }
-  async applyVerified(p,state,reason='AutoGoPay verified'){
+  async applyVerified(p,state,action){
     const next=state==='settlement'?'processing':'cancelled';
     const key='autogopay:'+p.transaction_id+':'+state;
+    const expired=state==='expire' || (state==='cancel' && action?.action==='expire_payment');
+    const auditAction=state==='settlement'?'approve':expired?'expire_payment':'cancel';
+    const reason=expired ? expiryReason : state==='cancel' && action?.reason ? action.reason : 'AutoGoPay verified';
     const result=await this.db.batch([
       this.sql("UPDATE orders SET status=?,version=version+1,last_action_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='awaiting_payment' AND payment_method='autogopay' AND total=? AND EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=? AND state='pending' AND transaction_id=?)",next,key,p.order_id,p.amount,p.order_id,p.transaction_id),
       this.sql("UPDATE autogopay_payments SET state=? WHERE order_id=? AND state='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",state,p.order_id,p.order_id,key),
-      this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin',? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,state==='settlement'?'approve':'cancel',reason,p.order_id,key)
+      this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin',? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,auditAction,reason,p.order_id,key)
     ]);
     if(!result[0].meta.changes)return;
     const order=await this.api.order(p.order_id);
     if(state==='settlement' && order.delivery_mode==='auto')this.api.onDelivery?.();
     const message=renderMessage('MAZY STORE · PEMBAYARAN',[ 'ID: '+order.id, state==='settlement'?'Pembayaran terverifikasi. Pesanan diproses. /pesanan untuk melihat status.':'QRIS berakhir atau dibatalkan. Silakan buat pesanan baru.']);
-    // The buyer's status card is rendered by the interactive handler; no duplicate notice.
+    // The expiry worker queues expiry notices. Other buyer cards are rendered by the interactive handler.
+    if(state==='settlement' && action?.action==='expire_payment'){
+      await this.transport.text(order.buyer,message,key+':buyer',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction',audience:'buyer'});
+    }
     await this.transport.text(this.config.adminId,message,key+':admin',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'});
   }
   cancel(order,action){
@@ -82,7 +89,7 @@ export class AutoPayment {
     const p=await this.payment(order.id);
     if(!p)return this.api.action(order.id,action);
     if(p.state!=='pending')return this.api.order(order.id);
-    const state=await this.reconcile(p);
+    const state=await this.reconcile(p,action);
     if(state==='pending'){
       let response;
       try {
@@ -90,9 +97,8 @@ export class AutoPayment {
       } catch(error) {
         this.report({event:'autogopay_cancel_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
       }
-      const reason=action.reason || undefined;
-      if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel',reason);
-      else await this.reconcile(p,reason);
+      if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel',action);
+      else await this.reconcile(p,action);
     }
     return this.api.order(order.id);
   }

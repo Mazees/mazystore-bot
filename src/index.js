@@ -9,6 +9,7 @@ import { Transport } from './transport.js';
 import { StoreBot } from './bot.js';
 import { createApp } from './server.js';
 import { AutoPayment } from './auto-payment.js';
+import { PaymentExpiry } from './payment-expiry.js';
 import { AutoDelivery } from './delivery.js';
 import { Telegram } from './telegram.js';
 import { TelegramUpdates } from './updates.js';
@@ -17,6 +18,8 @@ const config=loadConfig(),logger=pino({level:config.logLevel});
 const local=new LocalStore(config.dataDir,config.dataKey),api=new StoreApi(config),client=new Telegram(config.botToken),transport=new Transport(local,api,config);
 const autoPayment=new AutoPayment(api,transport,config,details=>logger.warn(details,'AutoGoPay verification'));transport.autoPayment=autoPayment;
 const status={telegram:false,database:false,stopping:false};
+const expiry=new PaymentExpiry(api,autoPayment,transport,details=>logger.warn(details,'Kedaluwarsa pembayaran belum diproses'));
+const runExpiry=()=>status.stopping || !status.telegram ? Promise.resolve() : expiry.tick().catch(error=>logger.warn({code:error.code,status:error.status},'Pengecekan batas pembayaran gagal'));
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
 bot.admin.ai=adminAi;
@@ -33,7 +36,7 @@ async function probe(){try{await api.health();status.database=true;}catch{status
 const flush=()=>status.stopping?Promise.resolve():transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));
 let flushScheduled=false;
 local.onEnqueue=()=>{if(flushScheduled || status.stopping)return;flushScheduled=true;setImmediate(()=>{flushScheduled=false;void flush();});};
-const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
+const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runExpiry();},15000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
 let polling=false,closing=false;
 async function poll() {
   polling=true;
@@ -57,9 +60,9 @@ async function shutdown(code=0) {
   for(const timer of timers)clearInterval(timer);
   server.close();
   await Promise.all([adminAi.stop(),groupAi.stop()]);
-  while(polling||transport.draining||delivery.running)await new Promise(resolve=>setTimeout(resolve,50));
+  while(polling||transport.draining||delivery.running||expiry.running)await new Promise(resolve=>setTimeout(resolve,50));
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
-try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);if(!status.stopping)adminAi.start();status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void poll();}
+try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);if(!status.stopping)adminAi.start();status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void runExpiry();void poll();}
 catch{logger.error('Telegram gagal dimulai. Periksa token BotFather dan koneksi panel.');await shutdown(1);}

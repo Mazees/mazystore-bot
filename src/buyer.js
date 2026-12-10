@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { renderMessage } from './ui.js';
 import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
+import { paymentDeadlineText } from './payment-deadline.js';
 
 export const labels = statusLabels;
 const markUnavailable = (variant,label) => available(variant)>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
@@ -41,7 +42,15 @@ export class BuyerNavigation {
       if(retired)await this.transport.retirePaymentCards(message.jid,c.order,oldPhoto);
       return sent;
     };
-    const paymentMenu=o=>o.payment_method==='autogopay'?({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Scan QRIS dan bayar sesuai nominal. Setelah pembayaran berhasil, pilih Sudah Bayar untuk memeriksa transaksi.']),options:[{label:'Sudah Bayar',command:'/sudahbayar'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version}):({buyer:c.buyer,route:'command',banner:false,question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(o),'Setelah bayar, kirim foto bukti di bot ini.']),options:[{label:'Kirim Bukti Pembayaran',command:'/done'},{label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}],orderId:o.id,version:o.version});
+    const paymentMenu = order => {
+      const automatic = order.payment_method==='autogopay';
+      const instruction = automatic ? 'Scan QRIS dan bayar sesuai nominal. Setelah pembayaran berhasil, pilih Sudah Bayar untuk memeriksa transaksi.'
+        : 'Setelah bayar, kirim foto bukti di bot ini.';
+      return {buyer:c.buyer,route:'command',banner:false,orderId:order.id,version:order.version,
+        question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(order),paymentDeadlineText(order),instruction]),
+        options:[automatic ? {label:'Sudah Bayar',command:'/sudahbayar'} : {label:'Kirim Bukti Pembayaran',command:'/done'},
+          {label:'Batalkan pesanan',command:'/batal'},{label:'Hubungi admin',command:'/chat'}]};
+    };
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
     const active = async () => {
       if (!c.order) return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');
@@ -186,7 +195,7 @@ export class BuyerNavigation {
         return active();
       }
       const notice=result==='pending'?'Pembayaran belum terdeteksi. Jika sudah membayar, coba kembali beberapa saat lagi. Jangan bayar ulang.':result==='cooldown'?'Tunggu minimal 5 detik sebelum mengecek kembali.':'Pembayaran belum dapat diverifikasi. Coba lagi atau hubungi admin. Jangan bayar ulang.';
-      return this.menus.create(message.jid,{...paymentMenu(c.order),question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(c.order),notice]),edit:message.menuCard});
+      return this.menus.create(message.jid,{...paymentMenu(c.order),question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(c.order),paymentDeadlineText(c.order),notice]),edit:message.menuCard});
     }
     if (command === '/done') {
       if (!c.order) return info('Belum ada order aktif. Ketik /menu.');
