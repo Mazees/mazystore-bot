@@ -144,6 +144,7 @@ export class AdminNavigation {
       if(message.menuOption && error.status!==409)throw error;
       if (error.status === 409) {
         const s = ctx.state;
+        if (error.code === 'API_AUTOGOPAY_CANCEL') return this.show(ctx, {screen:'order',orderId:error.orderId,back:{screen:'orders',filter:'all'}}, error.message);
         if (s?.pending?.kind === 'category') return this.show(ctx, s.back || { screen: 'categories' }, error.message);
         if (s?.pending?.kind === 'categoryEdit') return this.show(ctx, { screen: 'variants', categoryId: s.categoryId, back: { screen: 'categories' } }, error.message);
         const target = s?.orderId ? { screen: 'order', orderId: s.orderId, back: { screen: 'orders', filter: 'all' } } : s?.variantId ? { screen: 'variant', variantId: s.variantId, categoryId: s.categoryId, back: { screen: 'variants', categoryId: s.categoryId } } : { screen: 'home' };
@@ -185,7 +186,7 @@ export class AdminNavigation {
     if (!orderActions(order).some(option => option.id === action)) return reply(`ID: ${order.id}\nStatus: ${orderStatus(order)}\nTindakan ${command} tidak tersedia untuk status ini. Tidak ada perubahan.`);
     if (requiresReason(action) && (!reason || reason.length > 2000)) return reply(`Reply pesan yang sama dengan ${command} alasan (1–2000 karakter).`);
     const pending = { action, reason: requiresReason(action) ? reason : '', key: `${event}:order:${action}`, version: order.version };
-    const updated = await executeOrderAction(this.api, order, pending);
+    const updated = await executeOrderAction(this.api, order, pending, this.transport.autoPayment);
     await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminUsername);
     if (action === 'complete') await this.postTestimonial(ctx, updated);
     return ctx.send(ctx.message.jid, renderMessage('ADMIN · PESANAN', [`ID: ${updated.id}\nBuyer: ${phone(updated.buyer)}\nStatus: ${orderStatus(updated)}`, updated.status === 'processing' && updated.delivery_mode === 'auto' ? 'Barang dikirim otomatis. Status akan menjadi Selesai setelah seluruh kiriman berhasil, tanpa perlu perintah penyelesaian manual.' : updated.status === 'processing' ? '/selesaikan jika pesanan sudah selesai di proses\n/refund alasan - Tawarkan refund ke buyer' : updated.status === 'refund_pending' ? updated.refund_accepted ? 'Buyer sudah menyetujui refund. Kembalikan uang, lalu reply /selesai.' : 'Tunggu buyer mengetik /setujui sebelum mengembalikan uang.' : ['awaiting_payment','awaiting_proof','review'].includes(updated.status) ? 'Reply /batal untuk membatalkan pesanan.' : '']), { buyer: updated.buyer, orderId: updated.id, role: 'admin', kind: 'relay', purpose: 'transaction' });
@@ -688,7 +689,7 @@ export class AdminNavigation {
     if (pending.kind === 'order') {
       const before = await this.api.order(s.orderId);
       if (before.version !== pending.version) return this.show(ctx, { screen: 'order', orderId: before.id, back: { screen: 'orders', filter: 'all' } }, 'Order berubah. Pilih ulang tindakan.');
-      const updated = await executeOrderAction(this.api, before, pending);
+      const updated = await executeOrderAction(this.api, before, pending, this.transport.autoPayment);
       await notifyOrderAction(this.api, updated, pending, ctx.send, this.adminUsername);
       if (pending.action === 'complete') await this.postTestimonial(ctx, updated);
       return this.show(ctx, { screen: 'order', orderId: updated.id, back: { screen: 'orders', filter: 'all' } }, 'Perubahan tersimpan dan pemberitahuan buyer masuk antrean.');

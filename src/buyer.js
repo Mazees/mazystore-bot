@@ -155,11 +155,16 @@ export class BuyerNavigation {
     if (command === '/batal') {
       if (!c.order) return info('Tidak ada pesanan aktif.');
       if (['awaiting_payment','awaiting_proof','review'].includes(c.order.status)) {
-        const updated = c.order.payment_method==='autogopay' ? await this.transport.autoPayment.cancel(c.order) : await action('cancel');
-        if(updated.status!=='cancelled')return info('Pembatalan belum dikonfirmasi. Periksa /pesanan.');
+        const automatic = c.order.payment_method==='autogopay';
+        const updated = automatic ? await this.transport.autoPayment.cancel(c.order,{action:'cancel',actor:c.buyer,key:event+':cancel',expectedVersion:c.order.version}) : await action('cancel');
+        c.order = updated;
+        if(updated.status!=='cancelled')return updated.status==='awaiting_payment'
+          ? info('Pembatalan belum dikonfirmasi. Periksa /pesanan.')
+          : active();
         await save({ stage: 'menu' });
         await notice(renderMessage('ORDER DIBATALKAN BUYER', [orderText(updated)]));
-        return this.transport.proofResult(message.jid,updated.id,'Pesanan dibatalkan. Jika sudah terlanjur membayar, ketik /chat dan kirim bukti langsung ke admin.');
+        const cancelled = 'Pesanan dibatalkan. Jika sudah terlanjur membayar, ketik /chat dan kirim bukti langsung ke admin.';
+        return automatic ? info(cancelled) : this.transport.proofResult(message.jid,updated.id,cancelled);
       }
       return info('Pembayaran sudah disetujui sehingga pesanan tidak bisa dibatalkan. Refund harus ditawarkan admin dan disetujui buyer.\n/pesanan - Lihat status refund\n/chat - Hubungi admin');
     }

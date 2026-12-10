@@ -22,8 +22,15 @@ export const actionLabels = {
   refund: 'Tawarkan refund ke buyer', refund_complete: 'Konfirmasi refund selesai', cancel: 'Batalkan pesanan', clear_cancel: 'Lanjutkan setelah kesepakatan buyer',
 };
 export const requiresReason = action => ['reject_proof','cancel','refund'].includes(action);
-export async function executeOrderAction(api, order, pending) {
-  return api.action(order.id, { key: pending.key, action: pending.action, actor: 'admin', reason: pending.reason || '', expectedVersion: pending.version });
+export async function executeOrderAction(api, order, pending, autoPayment) {
+  const action = {key:pending.key,action:pending.action,actor:'admin',reason:pending.reason || '',expectedVersion:pending.version};
+  if (pending.action !== 'cancel' || order.payment_method !== 'autogopay') return api.action(order.id,action);
+  const updated = await autoPayment.cancel(order,action);
+  if (updated.status === 'cancelled') return updated;
+  const message = ['processing','completed','refund_pending','refunded'].includes(updated.status)
+    ? 'Pembayaran sudah terverifikasi. Gunakan alur refund jika perlu mengembalikan dana.'
+    : 'Pembatalan QRIS belum dikonfirmasi AutoGoPay. Cek status transaksi di dashboard sebelum mencoba lagi.';
+  throw Object.assign(new Error(message), {status:409,code:'API_AUTOGOPAY_CANCEL',orderId:order.id});
 }
 export async function notifyOrderAction(api, updated, pending, send, adminUsername) {
   const content = pending.action === 'approve' && updated.delivery_mode !== 'auto'

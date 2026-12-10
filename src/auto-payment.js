@@ -4,7 +4,7 @@ import { renderMessage } from './ui.js';
 export class AutoPayment {
   constructor(api, transport, config, report = () => {}) {
     this.api=api; this.db=api.db; this.transport=transport; this.config=config;
-    this.report=report; this.gateway=new AutoGoPay(config.autogopayKey); this.checks=new Map();
+    this.report=report; this.gateway=new AutoGoPay(config.autogopayKey); this.checks=new Map(); this.cancellations=new Map();
   }
   sql(query,...args){return this.db.prepare(query).bind(...args);}
   async enabled(){return Boolean((await this.sql('SELECT enabled FROM payment_settings WHERE id=1').first())?.enabled);}
@@ -28,7 +28,7 @@ export class AutoPayment {
     if(p?.state!=='pending' || !p.qr_string)throw Error('QRIS belum tersedia. Hubungi admin; jangan bayar QRIS lain.');
     return p;
   }
-  async reconcile(p){
+  async reconcile(p,reason){
     if(!p?.transaction_id || p.state!=='pending')return 'unavailable';
     let data;
     try { data=await this.gateway.status(p.transaction_id); } catch(error) {
@@ -42,7 +42,7 @@ export class AutoPayment {
       return 'unavailable';
     }
     if(state==='pending')return 'pending';
-    await this.applyVerified(p,state);
+    await this.applyVerified(p,state,state==='cancel'?reason:undefined);
     return state;
   }
   async check(order){
@@ -56,13 +56,13 @@ export class AutoPayment {
     this.checks.set(order.id,now);
     return this.reconcile(p);
   }
-  async applyVerified(p,state){
+  async applyVerified(p,state,reason='AutoGoPay verified'){
     const next=state==='settlement'?'processing':'cancelled';
     const key='autogopay:'+p.transaction_id+':'+state;
     const result=await this.db.batch([
       this.sql("UPDATE orders SET status=?,version=version+1,last_action_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='awaiting_payment' AND payment_method='autogopay' AND total=? AND EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=? AND state='pending' AND transaction_id=?)",next,key,p.order_id,p.amount,p.order_id,p.transaction_id),
       this.sql("UPDATE autogopay_payments SET state=? WHERE order_id=? AND state='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",state,p.order_id,p.order_id,key),
-      this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin','AutoGoPay verified' WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,state==='settlement'?'approve':'cancel',p.order_id,key)
+      this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin',? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,state==='settlement'?'approve':'cancel',reason,p.order_id,key)
     ]);
     if(!result[0].meta.changes)return;
     const order=await this.api.order(p.order_id);
@@ -71,19 +71,28 @@ export class AutoPayment {
     // The buyer's status card is rendered by the interactive handler; no duplicate notice.
     await this.transport.text(this.config.adminId,message,key+':admin',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'});
   }
-  async cancel(order){
+  cancel(order,action){
+    if (this.cancellations.has(order.id)) return this.cancellations.get(order.id);
+    const task=this.cancelPending(order,action).finally(()=>this.cancellations.delete(order.id));
+    this.cancellations.set(order.id,task);
+    return task;
+  }
+  async cancelPending(order,action){
+    if(order.payment_method!=='autogopay' || order.status!=='awaiting_payment')return this.api.order(order.id);
     const p=await this.payment(order.id);
-    if(p?.state!=='pending')throw Error('Status QRIS belum pasti. Hubungi admin.');
+    if(!p)return this.api.action(order.id,action);
+    if(p.state!=='pending')return this.api.order(order.id);
     const state=await this.reconcile(p);
     if(state==='pending'){
+      let response;
       try {
-        const response=await this.gateway.cancel(p.transaction_id);
-        if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel');
-        else await this.reconcile(p);
+        response=await this.gateway.cancel(p.transaction_id);
       } catch(error) {
         this.report({event:'autogopay_cancel_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
-        await this.reconcile(p);
       }
+      const reason=action.reason || undefined;
+      if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel',reason);
+      else await this.reconcile(p,reason);
     }
     return this.api.order(order.id);
   }

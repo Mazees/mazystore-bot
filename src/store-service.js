@@ -242,7 +242,8 @@ export async function storeRequest(db, pathName, method, body) {
       const admin = data.actor === 'admin';
       if (!admin && data.actor !== order.buyer) fail(403, 'Bukan pemilik order.');
       if (data.expectedVersion !== undefined && (!Number.isSafeInteger(data.expectedVersion) || data.expectedVersion !== order.version)) fail(409, 'Order berubah. Buka detail terbaru.');
-      if (order.payment_method === 'autogopay' && ['done','submit_proof','proof_sent','reject_proof','approve','cancel','request_cancel'].includes(data.action)) fail(409, 'Pesanan AutoGoPay harus diverifikasi atau dibatalkan melalui provider.');
+      const cancelAutoWithoutQr = order.payment_method === 'autogopay' && order.status === 'awaiting_payment' && data.action === 'cancel';
+      if (order.payment_method === 'autogopay' && !cancelAutoWithoutQr && ['done','submit_proof','proof_sent','reject_proof','approve','cancel','request_cancel'].includes(data.action)) fail(409, 'Pesanan AutoGoPay harus diverifikasi atau dibatalkan melalui provider.');
       const transitions = {
         done: { from: ['awaiting_payment'], to: 'awaiting_proof', admin: false },
         submit_proof: { from: ['awaiting_proof'], to: 'review', admin: false, extra: ",proof_relay='pending',cancel_requested=0" },
@@ -266,8 +267,10 @@ export async function storeRequest(db, pathName, method, body) {
       if (['reject_proof','refund'].includes(data.action) || (admin && data.action === 'cancel')) {
         if (!text(data.reason)) fail(400, 'Alasan wajib diisi.');
       }
+      const guard = cancelAutoWithoutQr ? ' AND NOT EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=orders.id)' :
+        data.action === 'approve' ? ' AND cancel_requested=0' : '';
       const result = await db.batch([
-        sql(db, `UPDATE orders SET status=?,last_action_key=?,updated_at=CURRENT_TIMESTAMP,version=version+1${t.extra || ''} WHERE id=? AND version=? AND status=?${data.action === 'approve' ? ' AND cancel_requested=0' : ''}`, t.to, data.key, id, order.version, order.status),
+        sql(db, `UPDATE orders SET status=?,last_action_key=?,updated_at=CURRENT_TIMESTAMP,version=version+1${t.extra || ''} WHERE id=? AND version=? AND status=?${guard}`, t.to, data.key, id, order.version, order.status),
         sql(db, 'INSERT INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)', data.key, id, data.action, data.actor, data.reason || '', id, data.key),
       ]);
       if (!result[0].meta.changes) fail(409, 'Order sudah berubah. Periksa ulang.');

@@ -103,7 +103,11 @@ export class Transport {
       const reason=proofReason ?? text.match(/Catatan admin: ([\s\S]*?)(?:\n\n────────────────────|$)/)?.[1];
       return this.requestProof(jid,order,{reason});
     }
-    if(!admin && ['cancelled','completed','refunded'].includes(order.status)){this.store.authSet('proof-reason:'+orderId,null);return this.send(jid,{text,markup:mainKeyboard});}
+    if(!admin && ['cancelled','completed','refunded'].includes(order.status)){
+      this.store.authSet('proof-reason:'+orderId,null);
+      await this.retirePaymentCards(jid,order);
+      return this.send(jid,{text,markup:mainKeyboard});
+    }
     if(!admin) {
       const options = [
         ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),

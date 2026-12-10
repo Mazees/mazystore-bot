@@ -73,7 +73,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       const currentTestimonial=testimonials.settings();
       if(args.action==='complete' && (ctx.testimonialChannel!==currentTestimonial.channelId || ctx.testimonialEnabled!==currentTestimonial.enabled)) throw new Error('Pengaturan autotesti berubah. Minta konfirmasi baru.');
       const pending={action:args.action,reason:args.reason,key:ctx.key,version:args.expectedVersion};
-      const updated=await executeOrderAction(api,order,pending);
+      const updated=await executeOrderAction(api,order,pending,transport.autoPayment);
       let notificationQueued=true;
       try {await notifyOrderAction(api,updated,pending,sendNotice(ctx.key),config.adminUsername);}
       catch {notificationQueued=false;}
