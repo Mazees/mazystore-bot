@@ -32,8 +32,10 @@ export class AutoPayment {
     if(!p?.transaction_id || p.state!=='pending')return;
     const data=await this.gateway.status(p.transaction_id);
     // Fail closed if the provider does not identify this exact transaction and amount.
-    if(data.transaction_id!==p.transaction_id || (data.order_id!==undefined && data.order_id!==p.provider_order_id) || (data.amount!==undefined && data.amount!==p.amount))return;
-    const state=data.transaction_status;
+    const state=data.transaction_status ?? data.status;
+    const transactionId=data.transaction_id ?? data.id;
+    if(transactionId!==p.transaction_id || (data.order_id!==undefined && data.order_id!==p.provider_order_id) || (data.amount!==undefined && data.amount!==p.amount) || (data.currency!==undefined && data.currency!=='IDR'))return;
+    if(state==='settlement' && data.amount!==p.amount)return;
     if(!['settlement','expire','cancel'].includes(state))return;
     const next=state==='settlement'?'processing':'cancelled';
     const key='autogopay:'+p.transaction_id+':'+state;
