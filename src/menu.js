@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
+const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial','createOpenGiveaway','revokeGiveaway'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
 const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger') : /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 
@@ -27,7 +27,7 @@ export class InteractiveMenu {
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
     const text=[body,menu.footer].filter(Boolean).join('\n\n')+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
-    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:'['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
+    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:option.buttonText || '['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
     if(menu.layout==='quantity') {

@@ -5,7 +5,8 @@ export const statusLabels = {
   processing: 'Sedang diproses', refund_pending: 'Menunggu refund', completed: 'Selesai', cancelled: 'Dibatalkan', refunded: 'Refund selesai',
 };
 export const phone = buyer => buyer.startsWith('tg:')?buyer.slice(3):buyer.split('@')[0];
-export const orderStatus = o => o.status === 'refund_pending' ? o.refund_accepted ? 'Menunggu pengembalian uang' : 'Menunggu persetujuan refund buyer' : statusLabels[o.status];
+export const orderStatus = o => o.giveaway_id && o.status==='processing' && o.delivery_mode==='manual' ? 'Menunggu pengiriman admin' :
+  o.status === 'refund_pending' ? o.refund_accepted ? 'Menunggu pengembalian uang' : 'Menunggu persetujuan refund buyer' : statusLabels[o.status];
 export function date(value) {
   if (!value) return 'Belum ada';
   const parsed = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
@@ -15,7 +16,7 @@ export function screen(path, body, { notice = '', input = false, root = false } 
   return renderMessage('MAZY STORE · ADMIN', [root ? '' : `*${path}*`, notice, body, input ? 'Ketik isian di chat. Pilih Kembali atau Beranda melalui tombol Menu.' : '']);
 }
 export function orderDetails(o) {
-  return `${o.id}\nBuyer: ${phone(o.buyer)}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nDibuat: ${date(o.created_at)}\nPenyerahan: ${o.delivery_mode === 'auto' ? 'Otomatis' : 'Manual'}\nStatus: ${orderStatus(o)}\n${o.cancel_requested ? 'Ada permintaan pembatalan.\n' : ''}${o.status === 'review' ? `Bukti: ${o.proof_relay === 'sent' ? 'sudah diteruskan ke Telegram admin' : 'penerusan belum terkonfirmasi'}.\nCari gambar pada notifikasi nomor order ini.\n` : ''}`;
+  return `${o.id}${o.giveaway_id ? '\nJenis: Giveaway' : ''}\nBuyer: ${phone(o.buyer)}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nDibuat: ${date(o.created_at)}\nPenyerahan: ${o.delivery_mode === 'auto' ? 'Otomatis' : 'Manual'}\nStatus: ${orderStatus(o)}\n${o.cancel_requested ? 'Ada permintaan pembatalan.\n' : ''}${o.status === 'review' ? `Bukti: ${o.proof_relay === 'sent' ? 'sudah diteruskan ke Telegram admin' : 'penerusan belum terkonfirmasi'}.\nCari gambar pada notifikasi nomor order ini.\n` : ''}`;
 }
 export function variantDetails(v) {
   return `${v.name}\nHarga: ${money(v.price)}\nPenyerahan: ${v.delivery_mode === 'auto' ? 'Otomatis' : 'Manual'}\n${availability(v)}${v.delivery_mode === 'auto' ? `\nDipesan: ${v.stock_reserved || 0}\nTerjual: ${v.stock_sold || 0}` : ''}\n\n*Deskripsi*\n${v.terms}`;

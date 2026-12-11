@@ -17,8 +17,14 @@ export class StoreBot {
       if(m.route==='order')return this.admin.orderMenu(message,owner,m,index);
       return this.admin.handle({...message,menuOption:m.options[index],menuView:m.view,menuToken:m.token,refreshOnly:message.repeated},owner);
     }
-    if(message.refreshMenu)return this.buyer.handle({...message,text:'',refreshMenu:true,menuView:m.view});
     const option=m.options[index];
+    if(m.route==='giveaway' && !option?.command) {
+      if(message.refreshMenu || option?.type==='history')return this.buyer.giveaway.history(message);
+      if(option?.type==='claim')return this.buyer.giveaway.open(message,option.id,true);
+      if(option?.type==='order')return this.buyer.giveaway.detail(message,option.id);
+    }
+    if(message.refreshMenu)return this.buyer.handle({...message,text:'',refreshMenu:true,menuView:m.view});
+    if(m.route==='giveaway' && option?.command)return this.buyer.handle({...message,text:option.command,buttonAction:true});
     if(m.route==='command')return this.buyer.handle({...message,text:message.repeated?'/pesanan':option.command,buttonAction:true,menuView:m.view,boundOrderId:m.orderId,boundVersion:m.version});
     if(m.route==='buyer')return this.buyer.handle({...message,text:'',menuOption:option,menuView:m.view});
   }

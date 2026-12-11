@@ -6,15 +6,21 @@ import { renderMessage } from './ui.js';
 import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
 import { paymentDeadlineText } from './payment-deadline.js';
+import { GiveawayNavigation } from './giveaway.js';
 
 export const labels = statusLabels;
 const markUnavailable = (variant,label) => available(variant)>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
 const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
 
 export class BuyerNavigation {
-  constructor(api, transport, config, local) { this.local=local; this.socialLinks = new SocialLinks(local); this.menus=transport.menus; this.api = api; this.transport = transport; this.config = config; this.adminUsername = config.adminUsername; }
+  constructor(api, transport, config, local) { this.local=local; this.socialLinks = new SocialLinks(local); this.menus=transport.menus; this.api = api; this.transport = transport; this.config = config; this.adminUsername = config.adminUsername; this.giveaway=new GiveawayNavigation(api,transport,config); }
 
   async handle(message) {
+    const giftLink=message.text.trim().match(/^\/start\s+giveaway_([a-f0-9]{32})$/);
+    if (giftLink) {
+      await this.transport.keyboard(message.jid);
+      return this.giveaway.open(message,giftLink[1]);
+    }
     let sequence = 0;
     const api = this.api;
     const event = message.actionKey || `${message.jid}:${message.id}`;
@@ -53,7 +59,12 @@ export class BuyerNavigation {
     };
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
     const active = async () => {
-      if (!c.order) return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');
+      if (!c.order) {
+        const {items}=await api.giveawayHistory(c.buyer);
+        if (items.length) return this.giveaway.history(message,items);
+        return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');
+      }
+      if (c.order.giveaway_id) return this.giveaway.orderCard(message,c.order);
       if(needsProof(c.order))return requestProof();
       if(c.order.status==='awaiting_payment')return this.transport.payment(c.buyer,c.order,`${event}:payment`,paymentMenu(c.order));
       const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto'
@@ -163,6 +174,7 @@ export class BuyerNavigation {
     if (command === '/akhirichat') return info('Komunikasi sekarang langsung ke Telegram admin. Ketik /chat untuk link kontak, atau /menu untuk katalog.');
     if (command === '/batal') {
       if (!c.order) return info('Tidak ada pesanan aktif.');
+      if (c.order.giveaway_id) return info('Hubungi admin jika kamu perlu membatalkan Giveaway.');
       if (['awaiting_payment','awaiting_proof','review'].includes(c.order.status)) {
         const automatic = c.order.payment_method==='autogopay';
         const updated = automatic ? await this.transport.autoPayment.cancel(c.order,{action:'cancel',actor:c.buyer,key:event+':cancel',expectedVersion:c.order.version}) : await action('cancel');

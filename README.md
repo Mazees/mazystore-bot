@@ -28,7 +28,7 @@ Riwayat WhatsApp tetap dapat dibaca dari menu admin, tetapi tidak dapat diubah a
 
 Jalankan `npm install`, kemudian `npm run setup`. Setup membuat `.env` dan konfigurasi Wrangler lokal hanya jika belum ada; tidak menimpa file lama. Isi konfigurasi Telegram, D1, DATA_KEY, QRIS, dan PORT sesuai `.env.example`.
 
-Buat database D1, isi `database_id` pada `worker/wrangler.local.jsonc`, dan jalankan `npm run db:remote` hanya jika database tersebut belum memiliki tabel aplikasi. Riwayat migrasi dipertahankan. Token Cloudflare memerlukan izin D1 Read/Write pada akun terkait; simpan token hanya di server.
+Buat database D1, isi `database_id` pada `worker/wrangler.local.jsonc`, dan jalankan `npm run db:remote` untuk menerapkan migrasi yang belum tercatat. Riwayat migrasi dipertahankan. Token Cloudflare memerlukan izin D1 Read/Write pada akun terkait; simpan token hanya di server.
 
 Impor QRIS sendiri memakai `npm run qris:import -- path/ke/qris.png`. Sesuaikan EXPECTED_MERCHANT. QRIS dibentuk sesuai nominal order; uang masuk tetap diverifikasi admin melalui aplikasi merchant.
 
@@ -75,6 +75,14 @@ Pelanggan wajib bergabung ke semua tujuan sebelum menjalankan command, tombol, a
 Atur Channel Utama menampilkan channel dari daftar wajib gabung. Bot perlu izin posting untuk menggunakannya sebagai tujuan testimoni dan promosi katalog. Channel lama otomatis menjadi tujuan wajib gabung dan Channel Utama dengan status autotesti yang sama. Menghapus Channel Utama mengosongkan pilihan dan menonaktifkan autotesti. Izin posting diperiksa lagi sebelum pengiriman.
 
 Posting memakai `assets/testimoni.png`, snapshot order Selesai, identitas buyer tersamarkan, dan waktu Asia/Jakarta. Tidak memuat OTP, kredensial, bukti pembayaran, atau ulasan buatan. Posting otomatis mengikuti penyelesaian yang berhasil dan tidak mempunyai retry otomatis. Posting manual boleh diulang melalui detail order Selesai atau `/post` dari detail yang aktif. Kegagalan posting tidak membatalkan status Selesai.
+
+## Giveaway
+
+Terapkan [migrasi D1 0009](worker/migrations/0009_giveaways.sql) sebelum menjalankan versi bot dengan fitur ini. Gunakan `npm run db:remote` dengan konfigurasi D1 lokal yang menunjuk ke database toko.
+
+Di chat pribadi bot utama, buka **Admin → Giveaway → Buat Giveaway** dan pilih varian. Ketik ID Telegram untuk mengunci link ke satu penerima, atau pilih **Siapa saja dengan link**. Penerima bisa mendapatkan ID-nya dengan mengetik `/id` di bot. Salin link dari detail Giveaway. Link memberi satu unit, berlaku 24 jam, dan dapat dicabut sebelum diklaim.
+
+Tombol **Klaim Hadiah** membuat pesanan Rp0 tanpa QRIS. Stok varian otomatis baru ditahan saat klaim berhasil, lalu diproses oleh antrean pengiriman. Varian manual masuk status **Menunggu pengiriman admin** dan bot mengirim notifikasi ke admin. Penerima yang masih punya pesanan aktif dapat mencoba lagi setelah pesanan itu selesai. Riwayat hadiah tersedia di **Pesanan saya** ketika tidak ada pesanan aktif.
 
 ## Bot AI admin
 

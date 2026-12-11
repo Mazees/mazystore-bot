@@ -1,10 +1,11 @@
 import { inventoryRoute } from './store-inventory.js';
 import { paymentDue } from './payment-deadline.js';
+import { giveawayRoute } from './store-giveaway.js';
 
 class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
-const fail = (status, message) => { throw new HttpError(status, message); };
+const fail = (status, message, code) => { throw new HttpError(status, message, code); };
 const text = (value, max = 2000) => typeof value === 'string' && value.length > 0 && value.length <= max;
 const isBuyer = value => text(value, 100) && /^(?:tg:[1-9]\d*|\d+@(s\.whatsapp\.net|lid))$/.test(value);
 const hash = async value => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
@@ -51,6 +52,8 @@ export async function storeRequest(db, pathName, method, body) {
   const path = ['v1', ...url.pathname.split('/').filter(Boolean).map(decodeURIComponent)];
   const request = { url: url.href, method, body };
   const [, resource, id, sub] = path;
+  if (resource === 'giveaways') return giveawayRoute(db,{id,sub,method,params:url.searchParams,
+    input:()=>bodyOf(request),ensureCustomer:buyer=>customer(db,buyer),hash,fail});
   if (['stock','deliveries'].includes(resource)) return inventoryRoute(request,db,path,bodyOf,hash);
   if (resource === 'admin' && method === 'GET') {
     if (id === 'recipients') {
@@ -244,6 +247,8 @@ export async function storeRequest(db, pathName, method, body) {
       if (!admin && data.actor !== order.buyer) fail(403, 'Bukan pemilik order.');
       if (data.expectedVersion !== undefined && (!Number.isSafeInteger(data.expectedVersion) || data.expectedVersion !== order.version)) fail(409, 'Order berubah. Buka detail terbaru.');
       const expiry = data.action === 'expire_payment';
+      const cancelGift = Boolean(order.giveaway_id) && data.action === 'cancel';
+      if (order.giveaway_id && ['refund','accept_refund','refund_complete'].includes(data.action)) fail(409,'Pesanan Giveaway tidak memiliki pembayaran untuk dikembalikan.');
       const cancelAutoWithoutQr = order.payment_method === 'autogopay' && order.status === 'awaiting_payment' && (data.action === 'cancel' || expiry);
       if (order.payment_method === 'autogopay' && !cancelAutoWithoutQr && ['done','submit_proof','proof_sent','reject_proof','approve','cancel','request_cancel'].includes(data.action)) fail(409, 'Pesanan AutoGoPay harus diverifikasi atau dibatalkan melalui provider.');
       const transitions = {
@@ -256,7 +261,7 @@ export async function storeRequest(db, pathName, method, body) {
         refund: { from: ['processing'], to: 'refund_pending', admin: true, extra: ',refund_accepted=0,cancel_requested=0' },
         accept_refund: { from: ['refund_pending'], to: 'refund_pending', buyer: true, extra: ',refund_accepted=1' },
         refund_complete: { from: ['refund_pending'], to: 'refunded', admin: true },
-        cancel: { from: ['awaiting_payment','awaiting_proof','review'], to: 'cancelled', admin, extra: ',cancel_requested=0' },
+        cancel: { from: cancelGift ? ['processing'] : ['awaiting_payment','awaiting_proof','review'], to: 'cancelled', admin:cancelGift || admin, extra: ',cancel_requested=0' },
         expire_payment: { from: order.payment_method==='autogopay' ? ['awaiting_payment'] : ['awaiting_payment','awaiting_proof'], to:'cancelled',admin:true,extra:',cancel_requested=0' },
         request_cancel: { from: ['awaiting_proof','review'], to: 'cancelled', admin: false, extra: ',cancel_requested=0' },
         clear_cancel: { from: ['awaiting_proof','review','processing'], to: order.status, admin: true, extra: ',cancel_requested=0' },
@@ -270,13 +275,17 @@ export async function storeRequest(db, pathName, method, body) {
       if (['reject_proof','refund'].includes(data.action) || (admin && data.action === 'cancel')) {
         if (!text(data.reason)) fail(400, 'Alasan wajib diisi.');
       }
-      const guard = cancelAutoWithoutQr ? ' AND NOT EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=orders.id)' :
+      const guard = cancelGift ? ' AND NOT EXISTS(SELECT 1 FROM deliveries WHERE order_id=orders.id AND started=1)' :
+        cancelAutoWithoutQr ? ' AND NOT EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=orders.id)' :
         data.action === 'approve' ? ' AND cancel_requested=0' : '';
       const result = await db.batch([
         sql(db, `UPDATE orders SET status=?,last_action_key=?,updated_at=CURRENT_TIMESTAMP,version=version+1${t.extra || ''} WHERE id=? AND version=? AND status=?${guard}${expiry ? ' AND '+paymentDue : ''}`, t.to, data.key, id, order.version, order.status),
         sql(db, 'INSERT INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)', data.key, id, data.action, data.actor, data.reason || '', id, data.key),
       ]);
-      if (!result[0].meta.changes) fail(409, 'Order sudah berubah. Periksa ulang.');
+      if (!result[0].meta.changes) {
+        if (cancelGift && await sql(db,'SELECT 1 FROM deliveries WHERE order_id=? AND started=1',id).first()) fail(409,'Pengiriman Giveaway sudah dimulai. Periksa chat penerima sebelum mengambil tindakan.','API_GIVEAWAY_DELIVERY_STARTED');
+        fail(409, 'Order sudah berubah. Periksa ulang.');
+      }
       return sql(db, 'SELECT * FROM orders WHERE id=?', id).first();
     }
   }

@@ -88,6 +88,7 @@ export class Testimonials {
   async post(order) {
     let settings,sending=false;
     try{
+      if(order.giveaway_id)return{status:'disabled',message:'Pesanan Giveaway tidak diposting sebagai testimoni penjualan.'};
       if(order.status!=='completed'||!order.buyer.startsWith('tg:'))return{status:'failed',message:'Testimoni hanya untuk pesanan Telegram yang Selesai.'};
       settings=this.settings();
       if(!settings.enabled)return{status:'disabled',message:'Autotesti Nonaktif. Aktifkan melalui /admin.'};

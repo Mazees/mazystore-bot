@@ -11,7 +11,8 @@ export class ApiError extends Error {
 export class StoreApi {
   constructor(config) { this.db = new D1Rest(config); }
   async call(path, method = 'GET', body) {
-    const idempotent = method === 'GET' || method === 'POST' && typeof body?.key === 'string' && (path === '/orders' || path === '/categories' || path === '/stock' || /^\/orders\/[^/]+\/actions$/.test(path));
+    const idempotent = method === 'GET' || method === 'POST' && (/^\/giveaways\/[a-f0-9]{32}\/(claim|revoke)$/.test(path) ||
+      typeof body?.key === 'string' && (['/orders','/categories','/stock','/giveaways'].includes(path) || /^\/orders\/[^/]+\/actions$/.test(path)));
     for (let attempt = 0; attempt < 2; attempt++) {
       try { return await storeRequest(this.db, path, method, body); }
       catch (error) {
@@ -35,6 +36,17 @@ export class StoreApi {
   adminOrders(filter = 'all', dates = {}) { return this.call('/admin/orders?' + new URLSearchParams({filter,...dates})); }
   adminRevenue(dates) { return this.call('/admin/revenue?' + new URLSearchParams(dates)); }
   customer(buyer) { return this.call(`/customers/${encodeURIComponent(buyer)}`); }
+  giveaways() { return this.call('/giveaways'); }
+  giveaway(id) { return this.call('/giveaways/'+encodeURIComponent(id)); }
+  createGiveaway(data) { return this.call('/giveaways','POST',data); }
+  revokeGiveaway(id) { return this.call('/giveaways/'+encodeURIComponent(id)+'/revoke','POST',{}); }
+  previewGiveaway(id,buyer) { return this.call('/giveaways/'+encodeURIComponent(id)+'/preview?buyer='+encodeURIComponent(buyer)); }
+  giveawayHistory(buyer) { return this.call('/giveaways/history?buyer='+encodeURIComponent(buyer)); }
+  async claimGiveaway(id,buyer) {
+    const result=await this.call('/giveaways/'+encodeURIComponent(id)+'/claim','POST',{buyer});
+    if (result.order.delivery_mode==='auto' && result.order.status==='processing') this.onDelivery?.();
+    return result.order;
+  }
   session(buyer, state) { return this.call(`/customers/${encodeURIComponent(buyer)}/session`, 'PUT', state); }
   createOrder(data) { return this.call('/orders', 'POST', data); }
   order(id) { return this.call(`/orders/${encodeURIComponent(id)}`); }

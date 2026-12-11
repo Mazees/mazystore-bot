@@ -10,10 +10,13 @@ export function orderActions(order) {
     if (!order.cancel_requested) choices.push({ id: 'approve', label: 'Setujui pembayaran' });
     choices.push({ id: 'reject_proof', label: 'Minta bukti ulang' });
   }
-  if (order.status === 'processing') choices.push({ id: 'complete', label: 'Tandai pesanan selesai' }, { id: 'refund', label: 'Tawarkan refund ke buyer' });
+  if (order.status === 'processing') {
+    choices.push({ id: 'complete', label: 'Tandai pesanan selesai' });
+    choices.push(order.giveaway_id ? {id:'cancel',label:'Batalkan Giveaway sebelum dikirim'} : {id:'refund',label:'Tawarkan refund ke buyer'});
+  }
   if (['awaiting_payment','awaiting_proof','review'].includes(order.status)) choices.push({ id: 'cancel', label: 'Batalkan pesanan' });
   if (order.status === 'refund_pending' && order.refund_accepted) choices.push({ id: 'refund_complete', label: 'Tandai uang refund dikembalikan' });
-  if (order.status === 'completed') choices.push({ id: 'post', label: 'Posting testimoni ke saluran' });
+  if (order.status === 'completed' && !order.giveaway_id) choices.push({ id: 'post', label: 'Posting testimoni ke saluran' });
   choices.push({ id: 'contact', label: 'Hubungi buyer' });
   return choices;
 }

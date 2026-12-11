@@ -13,14 +13,15 @@ const UI_VERSION = 10;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','promotionId','deletion','back'];
+const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','promotionId','giveawayId','deletion','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient']);
+const giveawayStates = {available:'Siap diklaim',claimed:'Sudah diklaim',expired:'Kedaluwarsa',revoked:'Dicabut'};
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','promotionId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','promotionId','giveawayId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -133,6 +134,10 @@ export class AdminNavigation {
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
+      if (ctx.state.screen === 'giveawayRecipient') {
+        if (!/^[1-9]\d{0,19}$/.test(text)) return await this.show(ctx,ctx.state,'Masukkan ID Telegram berupa angka. Penerima bisa ketik /id di bot ini.');
+        return await this.createGiveaway(ctx,'tg:'+text,event);
+      }
       if (ctx.state.screen === 'input') return await this.input(ctx, text, event);
       if (ctx.state.screen === 'add') return await this.addInput(ctx, text);
       if (ctx.state.screen === 'addCategory') return await this.categoryInput(ctx, text);
@@ -145,6 +150,8 @@ export class AdminNavigation {
       if (error.status === 409) {
         const s = ctx.state;
         if (error.code === 'API_AUTOGOPAY_CANCEL') return this.show(ctx, {screen:'order',orderId:error.orderId,back:{screen:'orders',filter:'all'}}, error.message);
+        if (s?.screen?.startsWith('giveaway')) return this.show(ctx,{screen:'giveaways',back:{screen:'home'}},error.message);
+        if (s?.orderId && error.code==='API_GIVEAWAY_DELIVERY_STARTED') return this.show(ctx,{screen:'order',orderId:s.orderId,back:{screen:'orders',filter:'all'}},error.message);
         if (s?.pending?.kind === 'category') return this.show(ctx, s.back || { screen: 'categories' }, error.message);
         if (s?.pending?.kind === 'categoryEdit') return this.show(ctx, { screen: 'variants', categoryId: s.categoryId, back: { screen: 'categories' } }, error.message);
         const target = s?.orderId ? { screen: 'order', orderId: s.orderId, back: { screen: 'orders', filter: 'all' } } : s?.variantId ? { screen: 'variant', variantId: s.variantId, categoryId: s.categoryId, back: { screen: 'variants', categoryId: s.categoryId } } : { screen: 'home' };
@@ -221,12 +228,50 @@ export class AdminNavigation {
         { type: 'go', screen: 'orderGroups', label: 'Pesanan & pembayaran' },
         { type: 'go', screen: 'paymentSettings', label: 'Pengaturan pembayaran' },
         { type: 'go', screen: 'categories', label: 'Kelola katalog' },
+        { type: 'go', screen: 'giveaways', label: 'Giveaway' },
         { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
         { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
         { type: 'go', screen: 'testimonials', label: 'Channel & Grup' },
         { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
       ])}`;
       if (this.ai) choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
+    } else if (s.screen === 'giveaways') {
+      path += ' › Giveaway';
+      body = 'Satu link memberi satu unit gratis dan berlaku 24 jam.';
+      choices([{type:'go',screen:'giveawayCategories',label:'Buat Giveaway',buttonText:'Buat Giveaway'}]);
+      const {items}=await this.api.giveaways();
+      for (const item of items) choices([{type:'go',screen:'giveawayDetail',giveawayId:item.id,label:item.product+' · '+item.variant+'\n'+giveawayStates[item.state]+' · '+date(item.created_at)+' WIB'}]);
+    } else if (s.screen === 'giveawayCategories' || s.screen === 'giveawayVariants' || s.screen === 'giveawayRecipient') {
+      path += ' › Giveaway › Buat Giveaway';
+      const {categories,variants}=await this.api.catalog();
+      if (s.screen==='giveawayCategories') {
+        body='Pilih produk untuk Giveaway.';
+        choices(categories.filter(category=>variants.some(variant=>variant.category_id===category.id)).map(category=>
+          ({type:'go',screen:'giveawayVariants',categoryId:category.id,label:category.name})));
+      } else if (s.screen==='giveawayVariants') {
+        body='Pilih varian untuk Giveaway.';
+        choices(variants.filter(variant=>variant.category_id===s.categoryId).map(variant=>
+          ({type:'go',screen:'giveawayRecipient',categoryId:s.categoryId,variantId:variant.id,label:variant.name+'\n'+availability(variant)})));
+      } else {
+        const variant=variants.find(row=>row.id===s.variantId);
+        if (!variant) return this.show(ctx,s.back || {screen:'giveawayCategories'},'Varian sudah dihapus.');
+        body=variant.name+'\n1 unit · Rp0 · 24 jam\n\nKetik ID Telegram untuk mengunci link ke penerima. Untuk link terbuka, pilih Siapa saja dengan link.';
+        choices([{type:'createOpenGiveaway',variantId:s.variantId,label:'Siapa saja dengan link'}]);
+      }
+    } else if (s.screen === 'giveawayDetail' || s.screen === 'giveawayRevoke') {
+      path += ' › Giveaway';
+      const gift=await this.api.giveaway(s.giveawayId);
+      body=`${gift.product}\n${gift.variant}\n1 unit · Rp0\nStatus: ${giveawayStates[gift.state]}\nPenerima: ${gift.recipient ? phone(gift.recipient) : 'Siapa saja dengan link'}\nBerlaku sampai: ${date(gift.expires_at)} WIB`;
+      const username=this.transport.client?.me?.username;
+      if (gift.state==='available' && s.screen==='giveawayDetail') {
+        if (username) body+='\n\nSalin link untuk penerima\nhttps://t.me/'+username+'?start=giveaway_'+gift.id;
+        choices([{type:'go',screen:'giveawayRevoke',giveawayId:gift.id,label:'Cabut link'}]);
+      }
+      if (gift.state==='available' && s.screen==='giveawayRevoke') {
+        body+='\n\nCabut akses klaim untuk link ini?';
+        choices([{type:'revokeGiveaway',giveawayId:gift.id,label:'Ya, cabut link'}]);
+      }
+      if (gift.order_id) choices([{type:'order',id:gift.order_id,label:'Buka pesanan '+gift.order_id}]);
     } else if (s.screen === 'paymentSettings') {
       path += ' › Pengaturan pembayaran';
       const enabled=await this.transport.autoPayment.enabled();
@@ -411,16 +456,22 @@ export class AdminNavigation {
       body = jobs.length ? 'Memilih pesan langsung mengirim ulang. Pesan sebelumnya mungkin sudah sampai; periksa chat tujuan dulu.' : 'Tidak ada pengiriman meragukan.';
     }
     if (body === undefined) return this.show(ctx, { screen: 'home' });
-    const input = ['aiSetup','promotionImage','promotionDescription','socialInput','stockAdd','stockEdit'].includes(s.screen) || s.screen === 'input' || s.screen === 'add' || s.screen === 'addCategory' || s.screen === 'renameCategory' || s.screen === 'broadcastInput' || s.screen === 'testimonialLink';
+    const input = formScreens.has(s.screen);
     {
       if (s.screen !== 'home') menu.push({ type: 'back', label: 'Kembali' }, { type: 'home', label: 'Beranda' });
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion'),page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,keepLinks:s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion') && s.screen!=='giveawayDetail',page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,keepLinks:s.screen==='giveawayDetail' || s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
   }
 
   async select(ctx, option, event) {
+    if (option.type==='createOpenGiveaway') return this.createGiveaway(ctx,null,event,option.variantId);
+    if (option.type==='revokeGiveaway') {
+      const gift=await this.api.revokeGiveaway(option.giveawayId);
+      return this.show(ctx,{screen:'giveawayDetail',giveawayId:gift.id,back:{screen:'giveaways',back:{screen:'home'}}},
+        gift.state==='revoked' ? 'Link Giveaway sudah dicabut.' : 'Link sudah diklaim atau kedaluwarsa.');
+    }
     const s = ctx.state;
     if(option.type==='toggleAutoGoPay'){
       try{await this.transport.autoPayment.setEnabled(option.enabled===true);}catch(error){return this.show(ctx,{screen:'paymentSettings',back:{screen:'home'}},error.message);}
@@ -503,7 +554,7 @@ export class AdminNavigation {
     if (option.type === 'back') return this.show(ctx, s.back || { screen: 'home' });
     if (option.type === 'home') return this.show(ctx, { screen: 'home' });
     if (option.type === 'go') {
-      const { type, label, ...next } = option;
+      const { type, label, buttonText, ...next } = option;
       return this.show(ctx, child(s, next));
     }
     if(option.type==='stockList')return this.show(ctx,child(s,{screen:'stockList',variantId:s.variantId}));
@@ -626,6 +677,11 @@ export class AdminNavigation {
     const name = text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleUpperCase('id-ID');
     if (!name || name.length > 80) return this.show(ctx, ctx.state, 'Nama katalog wajib 1–80 karakter.');
     return this.apply(ctx, child(ctx.state, { pending: { kind: 'category', name, key: ctx.state.draft.key } }));
+  }
+
+  async createGiveaway(ctx,recipient,event,variantId=ctx.state.variantId) {
+    const gift=await this.api.createGiveaway({key:event+':giveaway',variantId,recipient});
+    return this.show(ctx,{screen:'giveawayDetail',giveawayId:gift.id,back:{screen:'giveaways',back:{screen:'home'}}},'Link Giveaway berhasil dibuat.');
   }
 
   async renameCategoryInput(ctx, text) {

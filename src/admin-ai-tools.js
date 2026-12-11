@@ -20,8 +20,9 @@ const dates = {
   from:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal awal WIB, YYYY-MM-DD.'},
   to:{type:'string',pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$',description:'Tanggal akhir WIB, inklusif. Jika hanya satu tanggal diisi, pakai satu hari itu.'}
 };
-const orderView = ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted,created_at,updated_at}) =>
+const orderView = ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted,created_at,updated_at,giveaway_id}) =>
   ({id,product,variant,quantity,total,status,version,proof_relay,delivery_mode,refund_accepted,
+    ...(giveaway_id ? {jenis:'giveaway'} : {}),
     dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
 
