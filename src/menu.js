@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial','createOpenGiveaway','revokeGiveaway'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
 const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger') : /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
+const pageSize = 10;
 
 export class InteractiveMenu {
   constructor(local, transport) {this.local=local;this.transport=transport;}
@@ -11,13 +12,17 @@ export class InteractiveMenu {
     const link=menu.url || (!menu.keepLinks && menu.question.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0]);
     const question=link?menu.question.replace(link,'').trim():menu.question;
     const token=randomBytes(16).toString('hex');
-    const page=Math.max(0,Math.min(menu.page || 0,Math.max(0,Math.ceil(menu.options.filter(o=>!navigation(o)).length/10)-1)));
     const items=menu.options.map((option,index)=>({option,index}));
     const content=items.filter(({option})=>!navigation(option)), nav=items.filter(({option})=>navigation(option));
-    const shown=content.slice(page*10,page*10+10), pages=Math.max(1,Math.ceil(content.length/10));
-    const descriptions=shown.map(({option},index)=>{
+    const pages=Math.max(1,Math.ceil(content.length/pageSize));
+    const page=Math.max(0,Math.min(menu.page || 0,pages-1));
+    const startIndex=page*pageSize;
+    const isCatalog=menu.route==='buyer' && ['menu','variant'].includes(menu.view?.stage) ||
+      menu.route==='admin' && ['categories','variants'].includes(menu.view?.screen);
+    const shown=content.slice(startIndex,startIndex+pageSize).map((item,index)=>({...item,number:(isCatalog?startIndex:0)+index+1}));
+    const descriptions=shown.map(({option,number},index)=>{
       const [title,...details]=option.label.trim().split('\n').map(line=>line.trim()).filter(Boolean);
-      const heading='*['+(index+1)+'] '+title.replace(/\*/g,'')+'*';
+      const heading='*['+number+'] '+title.replace(/\*/g,'')+'*';
       return details.length
         ? ['┌  '+heading,...details.map((line,i)=>(i===details.length-1?'└  ':'│  ')+line)].join('\n')
         : (index===shown.length-1?'└  ':'├  ')+heading;
@@ -27,7 +32,7 @@ export class InteractiveMenu {
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
     const text=[body,menu.footer].filter(Boolean).join('\n\n')+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
-    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index},offset)=>({text:option.buttonText || '['+(start+offset+1)+']',style:style(option),callback_data:'m:'+token+':'+index})));
+    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>({text:option.buttonText || '['+number+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
     if(menu.layout==='quantity') {
