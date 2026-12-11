@@ -9,6 +9,18 @@ import { telegramId, format, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 
+const deliveryTitle = 'MAZY STORE | BARANG';
+const deliveryHeader = renderMessage(deliveryTitle);
+const deliveryTitleOffset = deliveryHeader.indexOf('*');
+
+function deliveryMessage(text) {
+  if (!text.startsWith(deliveryHeader+'\n\n')) return {text,plain:true};
+  return {
+    text:deliveryHeader.replace('*'+deliveryTitle+'*',deliveryTitle)+text.slice(deliveryHeader.length),
+    plain:true,
+    entities:[{type:'bold',offset:deliveryTitleOffset,length:deliveryTitle.length}],
+  };
+}
 
 export class Transport {
   constructor(store, api, config) { this.menus=new InteractiveMenu(store,this);this.store = store; this.api = api; this.config = config; this.client = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; this.blockedUntil=0; }
@@ -65,7 +77,7 @@ export class Transport {
       }
       if(!photo || text.length>1024){
         const chunks=splitMessage(text,4000);
-        for(let i=0;i<chunks.length;i++)sent=await this.client.call('sendMessage',{...base,text:content.plain?chunks[i]:format(chunks[i]),reply_markup:i===chunks.length-1?base.reply_markup:undefined});
+        for(let i=0;i<chunks.length;i++)sent=await this.client.call('sendMessage',{...base,text:content.plain?chunks[i]:format(chunks[i]),entities:i===0?content.entities:undefined,reply_markup:i===chunks.length-1?base.reply_markup:undefined});
         kind='text';
       }
     }
@@ -188,7 +200,7 @@ export class Transport {
             content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey,markup:job.payload.markup};
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
-            : { text: job.payload.text,plain:job.payload.kind==='delivery',markup:job.payload.markup };
+            : { ...(job.payload.kind === 'delivery' ? deliveryMessage(job.payload.text) : {text:job.payload.text}),markup:job.payload.markup };
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {
