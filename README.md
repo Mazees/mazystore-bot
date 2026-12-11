@@ -98,6 +98,8 @@ Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik 
 
 ### Jawaban AI di grup
 
+Di grup tempat bot toko jadi admin, anggota baru menerima pesan selamat datang dengan petunjuk untuk tag bot dan tombol **Buka Katalog & Order**. Jika anggota hanya tag bot, bot membalas dengan ajakan untuk menulis pertanyaan. Kedua pesan ini memakai teks tetap dan tidak memakai kuota model.
+
 Di grup atau supergrup tempat bot toko jadi admin, anggota bisa mengetik `@mazystoreid_bot Apa bedanya Gemini inject dan non-inject?` dengan username bot toko yang aktif. Balas jawaban bot langsung untuk bertanya lagi tanpa tag. Bot memakai maksimal dua putaran terakhir dari rangkaian balasan selama satu jam. Jika konteks itu sudah lewat atau proses bot baru dimulai, bot memakai teks pesan yang dibalas. Tag pada balasan ke anggota lain juga bisa menyertakan teks pesan yang dikutip. Bot memakai pengaturan model yang sama dengan Bot AI admin dan hanya mengirim konteks balasan yang relevan.
 
 Balasan memakai tampilan progres dan format Markdown Telegram yang sama dengan Agent admin. Tool grup hanya membaca katalog, ketersediaan stok publik, tautan toko, channel dan grup publik, serta status layanan. Jika pengguna ingin membeli, AI mengarahkan ke chat pribadi bot toko untuk order. Satu pertanyaan memicu satu panggilan model dan maksimal satu panggilan tambahan jika memakai tool. Setiap panggilan dibatasi 400 token keluaran dan teks pertanyaan maksimal 800 karakter. Bot menangani satu pertanyaan grup sekaligus dengan jeda lima detik sebelum menerima tag baru. Balasan langsung bisa diterima segera setelah bot selesai menjawab. `GROUP_AI_DAILY_LIMIT` membatasi penggunaan semua grup menjadi 100 panggilan per hari WIB secara default. Isi 0 untuk menonaktifkan.

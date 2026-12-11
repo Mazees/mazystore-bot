@@ -47,8 +47,10 @@ function groupQuestion(message, bot) {
   const sameTopic = !quoted?.message_thread_id || !message.message_thread_id || quoted.message_thread_id === message.message_thread_id;
   const reply = sameChat && sameTopic ? quoted : undefined;
   const botReply = Boolean(reply && reply.from?.id === bot.id && !reply.sender_chat && !reply.is_automatic_forward);
-  if (!botReply && !mention.test(message.text)) return;
+  const mentioned = mention.test(message.text);
+  if (!botReply && !mentioned) return;
   const question = limitText(message.text.replace(mention,' '),800);
+  if (mentioned && /^[\s:,.!?]*$/.test(question)) return {bareMention:true,botReply};
   if (question) return {question,reply,botReply};
 }
 
@@ -69,10 +71,10 @@ export class GroupAi {
   }
 
   handle(update) {
-    if (!this.dailyLimit || this.running || this.controller.signal.aborted) return;
+    if (this.running || this.controller.signal.aborted) return;
     const me = this.client.me;
     const input = groupQuestion(update.message,me);
-    if (!input || (!input.botReply && Date.now() < this.nextRequestAt)) return;
+    if (!input || (!input.bareMention && !this.dailyLimit) || (!input.botReply && Date.now() < this.nextRequestAt)) return;
     const key = 'telegram:group-ai:update:' + update.update_id;
     if (this.local.hasSeen(key)) return;
     this.local.markSeen(key);
@@ -103,7 +105,7 @@ export class GroupAi {
     return count < this.dailyLimit ? {day,count:count + 1} : null;
   }
 
-  async reply(message, botId, {question,reply,botReply}) {
+  async reply(message, botId, {question,reply,botReply,bareMention}) {
     const chat_id = message.chat.id;
     const member = await this.client.call('getChatMember', {chat_id,user_id:botId}, 4000);
     if (this.controller.signal.aborted) return;
@@ -114,6 +116,10 @@ export class GroupAi {
     const send = text => this.telegram('sendMessage', {
       chat_id,message_thread_id:message.message_thread_id,text,reply_parameters:{message_id:message.message_id},
     });
+    if (bareMention) {
+      this.nextRequestAt = Date.now() + 5000;
+      return send('Halo! 👋 Ada yang bisa dibantu? Balas pesan ini dengan pertanyaanmu soal produk, stok, atau cara order.');
+    }
     const settings = this.settings();
     if (!settings || !this.budget()) {
       this.nextRequestAt = Date.now() + 5000;

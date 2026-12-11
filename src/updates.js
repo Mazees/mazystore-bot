@@ -1,7 +1,7 @@
 import { JoinChannel } from './join-channel.js';
 import { registerAdminCommands } from './commands.js';
 import { Readable } from 'node:stream';
-import { identity, telegramId } from './telegram.js';
+import { html, identity, telegramId } from './telegram.js';
 import { readStockFile } from './media.js';
 const entries={'Katalog':'/menu','Pesanan saya':'/pesanan','Hubungi admin':'/chat','Batalkan pesanan':'/batal'};
 export class TelegramUpdates {
@@ -11,6 +11,7 @@ export class TelegramUpdates {
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
     if(!callback && ['group','supergroup'].includes(message?.chat?.type)){
+      if(message.new_chat_members?.length)return this.welcomeMembers(update);
       this.groupAi?.handle(update);
       return;
     }
@@ -40,5 +41,27 @@ export class TelegramUpdates {
       await this.transport.text(buyer,error.status && error.status<500 || error.message?.startsWith('Gambar terlalu besar')?error.message:'Permintaan belum dapat dipastikan. Periksa pesanan sebelum mengulang tindakan.',seen+':error');
     }
     this.local.markSeen(seen);
+  }
+  async welcomeMembers({update_id,message}) {
+    const members=message.new_chat_members.filter(member=>!member.is_bot);
+    const me=this.client.me;
+    if(!members.length || !me?.username)return;
+    const key='telegram:group-welcome:'+update_id;
+    if(this.local.hasSeen(key))return;
+    const chat_id=message.chat.id;
+    try {
+      const member=await this.client.call('getChatMember',{chat_id,user_id:me.id},4000);
+      if(!['administrator','creator'].includes(member?.status))return;
+      const names=members.slice(0,5).map(member=>html(member.first_name || 'Kak')).join(', ');
+      const others=members.length>5 ? ' dan '+(members.length-5)+' anggota lainnya' : '';
+      this.local.markSeen(key);
+      await this.client.call('sendMessage',{
+        chat_id,message_thread_id:message.message_thread_id,parse_mode:'HTML',
+        text:`Halo, ${names}${others}! 👋\nSelamat datang di <b>Mazy Store</b>.\n\nMau tanya soal produk, stok, atau cara order? Tag @${html(me.username)} lalu tulis pertanyaanmu.`,
+        reply_markup:{inline_keyboard:[[{text:'Buka Katalog & Order',url:'https://t.me/'+me.username+'?start=order'}]]},
+      },6000);
+    } catch(error) {
+      this.report({code:'GROUP_WELCOME',status:error.status || 0});
+    }
   }
 }
