@@ -13,7 +13,9 @@ export class InteractiveMenu {
     const question=link?menu.question.replace(link,'').trim():menu.question;
     const token=randomBytes(16).toString('hex');
     const items=menu.options.map((option,index)=>({option,index}));
-    const content=items.filter(({option})=>!navigation(option)), nav=items.filter(({option})=>navigation(option));
+    const content=items.filter(({option})=>!option.buttonOnly && !navigation(option));
+    const actions=items.filter(({option})=>option.buttonOnly);
+    const nav=items.filter(({option})=>!option.buttonOnly && navigation(option));
     const pages=Math.max(1,Math.ceil(content.length/pageSize));
     const page=Math.max(0,Math.min(menu.page || 0,pages-1));
     const startIndex=page*pageSize;
@@ -34,6 +36,7 @@ export class InteractiveMenu {
     const keyboard=[];
     for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>({text:option.buttonText || '['+number+']',style:style(option),callback_data:'m:'+token+':'+index})));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
+    for(let i=0;i<actions.length;i+=2)keyboard.push(actions.slice(i,i+2).map(({option,index})=>({text:option.label,style:style(option),callback_data:'m:'+token+':'+index})));
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
     if(menu.layout==='quantity') {
       keyboard.length=0;

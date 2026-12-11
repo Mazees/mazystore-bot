@@ -384,9 +384,9 @@ export class AdminNavigation {
       const category = categories.find(c => c.id === s.categoryId);
       path += ' › Katalog';
       if (s.screen === 'categories') {
-        const rows = categories;
-        body = list(rows, c => `${c.name} (${variants.filter(v => v.category_id === c.id && !v.archived).length})`, 'category');
-        choices([{ type: 'addCategory', label: 'Tambah katalog' }]);
+        list(categories, c => `${c.name} (${variants.filter(v => v.category_id === c.id && !v.archived).length})`, 'category');
+        body = categories.length ? '' : 'Belum ada katalog.';
+        choices([{ type: 'addCategory', label: 'Tambah katalog', buttonOnly:true }]);
       } else if (s.screen === 'variants') {
         if (!category) return this.show(ctx, { screen: 'categories', back: { screen: 'home' } }, 'Katalog sudah dihapus atau tidak tersedia.');
         s.categoryVersion = category.version;
@@ -394,7 +394,12 @@ export class AdminNavigation {
         const rows = variants.filter(v => v.category_id === s.categoryId && !v.archived);
         list(rows, v => `${v.name} · ${money(v.price)}\nStatus: ${availability(v)}`, 'variant');
         body = rows.length ? '' : 'Belum ada varian.';
-        choices([{type:'promoteCategory',label:'Promosikan katalog'}, { type: 'addVariant', label: 'Tambah varian' }, { type: 'renameCategory', label: 'Ubah nama katalog' }, { type: 'deleteCategory', label: 'Hapus katalog' }]);
+        choices([
+          {type:'promoteCategory',label:'Promosikan katalog',buttonOnly:true},
+          {type:'addVariant',label:'Tambah varian',buttonOnly:true},
+          {type:'renameCategory',label:'Ubah nama katalog',buttonOnly:true},
+          {type:'deleteCategory',label:'Hapus katalog',buttonOnly:true},
+        ]);
       } else {
         const variant = variants.find(v => v.id === s.variantId);
         if (!variant) throw Object.assign(new Error('Varian tidak ditemukan.'), { status: 404 });
