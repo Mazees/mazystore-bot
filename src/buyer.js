@@ -158,16 +158,18 @@ export class BuyerNavigation {
     }
     const proofReply=message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId);
     if(message.image && proofReply && proofReply.orderId!==c.order?.id)return needsProof(c.order)?requestProof('Pesan yang dibalas milik pesanan lama. Kirim foto untuk pesanan saat ini.'):info('Pesan yang dibalas milik pesanan lama. Buka Pesanan saya untuk melihat status terbaru.');
+    const catalogStart=text.match(/^\/start\s+katalog(?:_([1-9]\d*))?$/);
+    if(catalogStart){
+      const categoryId=Number(catalogStart[1]);
+      await this.transport.keyboard(message.jid);
+      return Number.isSafeInteger(categoryId) ? variants(categoryId) : menu();
+    }
     if(needsProof(c.order)) {
       if(message.image)return submitProof();
       if(command!=='/batal')return requestProof(message.hasDocument ? 'Kirim sebagai Foto, bukan File.' : '');
     }
     if(command==='/start')await this.transport.keyboard(message.jid);
     if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
-    if (command === '/start' && /^\/start\s+katalog_[1-9]\d*$/.test(text)) {
-      const categoryId=Number(text.split('katalog_')[1]);
-      if(Number.isSafeInteger(categoryId))return variants(categoryId);
-    }
     if (command === '/menu' || command === '/start') return menu();
     if (command === '/pesanan') return active();
     if (command === '/chat') return help();

@@ -54,6 +54,8 @@ Referensi tombol disimpan terenkripsi tanpa kedaluwarsa. Setiap klik memeriksa p
 
 ## Katalog dan gudang
 
+Tombol **Salin Link Katalog** tersedia di katalog utama serta daftar varian pada menu Admin dan Buyer. Link katalog utama membuka daftar produk, sedangkan link dari daftar varian langsung membuka katalog produk tersebut di chat pribadi bot. Telegram dapat meminta penerima menekan **Mulai** saat pertama kali membuka bot.
+
 Admin dapat menambah, mengubah, atau menghapus kategori dan varian. Semua penghapusan memerlukan konfirmasi. Riwayat order menyimpan snapshot sendiri sehingga perubahan atau penghapusan produk tidak mengubah transaksi lama.
 
 Varian Manual memakai Ready/Kosong. Varian Otomatis memakai jumlah stok tersedia. Stok baru dapat ditambah satuan atau batch teks/file .txt UTF-8 maksimal 256 KiB, hingga 100 unit per batch. Pisahkan unit dengan baris `---`; isi tiap unit maksimal 2000 karakter. Satu blok adalah satu paket barang.

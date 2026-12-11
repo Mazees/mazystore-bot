@@ -44,6 +44,12 @@ export class InteractiveMenu {
       }
     }
     if(link)keyboard.unshift([{text:menu.urlLabel || (/CLAIM/.test(question)?'CLAIM':/HUBUNGI BUYER/.test(question)?'Hubungi buyer':'Hubungi admin'),url:link,style:'success'}]);
+    const username=this.transport.client?.me?.username;
+    if(isCatalog && username){
+      const categoryId=menu.view.categoryId;
+      const target=categoryId ? 'katalog_'+categoryId : 'katalog';
+      keyboard.push([{text:'Salin Link Katalog',copy_text:{text:'https://t.me/'+username+'?start='+target}}]);
+    }
     const {question:ignoredQuestion,footer:ignoredFooter,edit,...reference}=menu;
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.
     const assetKey=image && menu.route==='buyer' && menu.view?.stage==='variant' ? 'catalog-image:'+menu.view.categoryId : image || menu.banner === false ? undefined : 'menu-banner';
