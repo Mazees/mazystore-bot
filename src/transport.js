@@ -5,8 +5,9 @@ import { InteractiveMenu } from './menu.js';
 import { orderStatus } from './admin/render.js';
 import { orderActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
-import { telegramId, format, mainKeyboard } from './telegram.js';
+import { telegramId, telegramActionLink, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
+import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 
 const deliveryTitle = 'MAZY STORE | BARANG';
@@ -30,54 +31,62 @@ export class Transport {
     const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
     if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
     let text=content.text || content.caption || '';
-    const link=!content.plain && !content.markup && text.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0];
+    const link=!content.standardMarkdown && !content.html && !content.plain && !content.markup && telegramActionLink(text);
     if(link){content={...content,markup:{inline_keyboard:[[{text:/CLAIM/.test(text)?'CLAIM':'Buka chat',url:link,style:'primary'}]]}};text=text.replace(link,'').trim();}
+    const chunks=content.plain ? splitMessage(text,4000) : content.html ? [text] : telegramMarkdown(text,{template:!content.standardMarkdown,empty:text});
+    const caption=chunks[0];
+    const captionFits=chunks.length===1 && (content.plain ? caption : telegramPlain(caption)).length<=1024;
     const parse_mode=content.plain?undefined:'HTML';
     const assetVersion=Buffer.isBuffer(content.image)?':'+createHash('sha256').update(content.image).digest('hex'):'';
     const cache=content.assetKey?'telegram:file:'+this.client.me.id+':'+content.assetKey+assetVersion:null;
     let photo=cache&&this.store.authGet(cache) || content.image;
     const base={chat_id,parse_mode,reply_markup:content.markup || undefined};
+    const sendFormatted=async (method, payload, field)=>{
+      try { return await this.client.call(method,payload); }
+      catch(error) {
+        if(content.plain || !error.entityParseError || payload[field]===undefined)throw error;
+        return this.client.call(method,{...payload,parse_mode:undefined,[field]:telegramPlain(payload[field])});
+      }
+    };
     let sent,kind=photo?'photo':'text';
     const switchCatalogPhoto=photo && content.edit && [content.edit.assetKey,content.assetKey].some(key=>key?.startsWith('catalog-image:'));
     if(switchCatalogPhoto){
       const upload=Buffer.isBuffer(photo);
-      const fits=text.length<=1024;
       try {
         const result=await this.client.call('editMessageMedia',{chat_id,message_id:Number(content.edit.id),
-          media:{type:'photo',media:upload?'attach://catalog_photo':photo,parse_mode,caption:fits?(content.plain?text:format(text)):'Rincian katalog ada pada pesan berikut.'},
-          reply_markup:fits?base.reply_markup:{inline_keyboard:[]},catalog_photo:upload?photo:undefined});
+          media:{type:'photo',media:upload?'attach://catalog_photo':photo,parse_mode,caption:captionFits?caption:'Rincian katalog ada pada pesan berikut.'},
+          reply_markup:captionFits?base.reply_markup:{inline_keyboard:[]},catalog_photo:upload?photo:undefined});
         const fileId=result.photo?.at(-1)?.file_id;
         if(cache&&fileId)this.store.authSet(cache,fileId);
-        if(fits)sent=result;
+        if(captionFits)sent=result;
         else photo=null;
       } catch(error){
-        if(error.notModified && fits)return {id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};
+        if(error.notModified && captionFits)return {id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};
         if(error.notModified)photo=null;
         else if(!error.editUnavailable)throw error;
       }
     }
-    if(!switchCatalogPhoto && content.edit?.kind==='photo' && text.length>1024) {
+    if(!switchCatalogPhoto && content.edit?.kind==='photo' && !captionFits) {
       try {await this.client.call('editMessageCaption',{chat_id,message_id:Number(content.edit.id),caption:'Rincian tersedia pada pesan berikut.',reply_markup:{inline_keyboard:[]}});photo=null;}
       catch(error){if(error.notModified)photo=null;else if(!error.editUnavailable)throw error;}
     }
 
-    if(!switchCatalogPhoto && content.edit && text.length<=1024 && content.edit.kind==='photo') {
-      try {sent=await this.client.call('editMessageCaption',{...base,message_id:Number(content.edit.id),caption:format(text)});kind='photo';}
+    if(!switchCatalogPhoto && content.edit?.kind==='photo' && captionFits) {
+      try {sent=await sendFormatted('editMessageCaption',{...base,message_id:Number(content.edit.id),caption},'caption');kind='photo';}
       catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'photo',fileId:content.edit.fileId};if(!error.editUnavailable)throw error;}
-    } else if(!switchCatalogPhoto && content.edit?.kind==='text' && text.length<=4000) {
-      try {sent=await this.client.call('editMessageText',{...base,message_id:Number(content.edit.id),text:content.plain?text:format(text)});kind='text';}
+    } else if(!switchCatalogPhoto && content.edit?.kind==='text' && chunks.length===1) {
+      try {sent=await sendFormatted('editMessageText',{...base,message_id:Number(content.edit.id),text:caption},'text');kind='text';}
       catch(error){if(error.notModified)return{id:String(content.edit.id),kind:'text'};if(!error.editUnavailable)throw error;}
     }
     if(!sent){
       if(photo){
-        const result=await this.client.call('sendPhoto',{...base,photo,caption:text.length<=1024?(content.plain?text:format(text)):undefined,reply_markup:text.length<=1024?base.reply_markup:undefined});
+        const result=await sendFormatted('sendPhoto',{...base,photo,caption:captionFits?caption:undefined,reply_markup:captionFits?base.reply_markup:undefined},'caption');
         const fileId=result.photo?.at(-1)?.file_id;
         if(cache&&fileId)this.store.authSet(cache,fileId);
         sent=result;
       }
-      if(!photo || text.length>1024){
-        const chunks=splitMessage(text,4000);
-        for(let i=0;i<chunks.length;i++)sent=await this.client.call('sendMessage',{...base,text:content.plain?chunks[i]:format(chunks[i]),entities:i===0?content.entities:undefined,reply_markup:i===chunks.length-1?base.reply_markup:undefined});
+      if(!photo || !captionFits){
+        for(let i=0;i<chunks.length;i++)sent=await sendFormatted('sendMessage',{...base,text:chunks[i],entities:i===0?content.entities:undefined,reply_markup:i===chunks.length-1?base.reply_markup:undefined},'text');
         kind='text';
       }
     }
@@ -107,7 +116,9 @@ export class Transport {
     if(context?.orderId && (jid===this.config.adminId && context.kind!=='menu' || context.role==='admin')) {
       this.store.enqueue(id,jid,{kind:'order_notice',text,context});return;
     }
-    splitMessage(text).forEach((part, index) => this.store.enqueue(`${id}:part${index}`, jid, { kind: 'text', text: part, context }));
+    const html=text.length>4000;
+    const parts=html ? telegramMarkdown(text,{template:true,empty:text}) : [text];
+    parts.forEach((part,index)=>this.store.enqueue(`${id}:part${index}`,jid,{kind:'text',text:part,context,html}));
   }
   async orderNavigation(jid,text,orderId,audience,proofReason) {
     const admin=audience==='admin' || !audience && jid===this.config.adminId;
@@ -200,7 +211,8 @@ export class Transport {
             content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey,markup:job.payload.markup};
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
-            : { ...(job.payload.kind === 'delivery' ? deliveryMessage(job.payload.text) : {text:job.payload.text}),markup:job.payload.markup };
+            : { ...(job.payload.kind === 'delivery' ? deliveryMessage(job.payload.text) : {text:job.payload.text,html:job.payload.html}),markup:job.payload.markup };
+          if(job.status==='broadcast' && !job.id.startsWith('broadcast:promotion:'))content.standardMarkdown=true;
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {

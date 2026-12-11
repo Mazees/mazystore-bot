@@ -7,11 +7,7 @@ export const telegramId = value => {
 };
 export const html = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 export const literal = value => '\uE000'+Buffer.from(String(value),'utf8').toString('base64')+'\uE001';
-export function format(value) {
-  const blocks=[];
-  const text=String(value).replace(/\uE000([A-Za-z0-9+/=]*)\uE001/g,(_,encoded)=>'\uE002'+(blocks.push('<code>'+html(Buffer.from(encoded,'base64').toString('utf8'))+'</code>')-1)+'\uE003');
-  return html(text).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/~~([^~\n]+)~~/g,'<s>$1</s>').replace(/\uE002(\d+)\uE003/g,(_,index)=>blocks[index] || '');
-}
+export const telegramActionLink = text => text.match(/(?:^|\n)((?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+)\s*$/)?.[1];
 export const mainKeyboard = {is_persistent:true,resize_keyboard:true,keyboard:[[{text:'Katalog',style:'primary'}],[{text:'Pesanan saya',style:'primary'},{text:'Hubungi admin',style:'primary'}]]};
 
 export class Telegram {

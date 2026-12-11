@@ -1,4 +1,4 @@
-const clean = value => String(value).replace(/`/g, 'ʼ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\t/g, '  ').split('\n').map(line => line.trimEnd()).join('\n').trim();
+const clean = value => String(value).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\t/g, '  ').split('\n').map(line => line.trimEnd()).join('\n').trim();
 const bold = value => `*${clean(value).replace(/\*/g, '')}*`;
 
 export function renderMessage(title, sections = []) {

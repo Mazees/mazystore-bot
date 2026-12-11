@@ -34,7 +34,23 @@ renderer.list = function ({items,ordered,start}) {
 renderer.table = function ({header,rows}) {
   return [header,...rows].map(row => row.map(cell=>this.parser.parseInline(cell.tokens)).join(' | ')).join('\n') + '\n\n';
 };
-const markdown = new Marked({renderer});
+const literal = {
+  name:'telegramLiteral',level:'inline',
+  start(src) { const start=src.indexOf('\uE000'); return start<0 ? undefined : start; },
+  tokenizer(src) {
+    const match=src.match(/^\uE000([A-Za-z0-9+/=]*)\uE001/);
+    if(match)return {type:'telegramLiteral',raw:match[0],text:Buffer.from(match[1],'base64').toString('utf8')};
+  },
+  renderer({text}) { return '<code>'+html(text)+'</code>'; },
+};
+const templateRenderer = Object.assign(new Renderer(),renderer,{
+  em({raw,tokens}) {
+    const tag=raw.startsWith('*') ? 'b' : 'i';
+    return '<'+tag+'>'+this.parser.parseInline(tokens)+'</'+tag+'>';
+  },
+});
+const markdown = new Marked({renderer,breaks:true}).use({extensions:[literal]});
+const templateMarkdown = new Marked({renderer:templateRenderer,breaks:true}).use({extensions:[literal]});
 
 export const aiProcessingLabel = 'Sedang memproses permintaan…';
 export const aiReadToolLabels = {
@@ -54,22 +70,27 @@ export function telegramPlain(value) {
   return value.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) =>
     ({amp:'&',lt:'<',gt:'>',quot:'"', '#39':"'"})[entity]);
 }
-export function telegramMarkdown(value) {
-  const source = String(value || '').trim() || 'Tidak ada jawaban.';
+export function telegramMarkdown(value, {template=false,empty='Tidak ada jawaban.'} = {}) {
+  const source = String(value || '').trim();
+  if(!source)return [html(empty)];
+  const parser = template ? templateMarkdown : markdown;
   const messages = [];
   let current = '';
-  const flush = () => { if(current.trim()) messages.push(current.trim()); current=''; };
-  for (const token of markdown.lexer(source)) {
-    const rendered = markdown.parser([token]);
+  let currentLength = 0;
+  const flush = () => { if(current.trim()) messages.push(current.trim()); current=''; currentLength=0; };
+  for (const token of parser.lexer(source)) {
+    const rendered = parser.parser([token]);
+    const plain = telegramPlain(rendered);
     // Keep each message balanced, even when a single Markdown block exceeds Telegram's limit.
-    if (rendered.length > 3900) {
+    if (plain.length > 3900) {
       flush();
-      for (const chunk of telegramPlain(rendered).match(/[\s\S]{1,700}/gu) || []) messages.push(html(chunk));
+      for (const chunk of plain.match(/[\s\S]{1,700}/gu) || []) messages.push(html(chunk));
       continue;
     }
-    if (current.length + rendered.length > 3900) flush();
+    if (currentLength + plain.length > 3900) flush();
     current += rendered;
+    currentLength += plain.length;
   }
   flush();
-  return messages.length ? messages : ['Tidak ada jawaban.'];
+  return messages.length ? messages : (empty.match(/[\s\S]{1,700}/gu) || ['']).map(html);
 }

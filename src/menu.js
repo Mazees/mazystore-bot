@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { telegramActionLink } from './telegram.js';
 
 const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial','createOpenGiveaway','revokeGiveaway'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
@@ -9,7 +10,7 @@ const pageSize = 10;
 export class InteractiveMenu {
   constructor(local, transport) {this.local=local;this.transport=transport;}
   async create(jid, menu, image = null) {
-    const link=menu.url || (!menu.keepLinks && menu.question.match(/(?:https:\/\/t\.me\/|tg:\/\/user\?id=)[^\s]+/)?.[0]);
+    const link=menu.url || (!menu.keepLinks && telegramActionLink(menu.question));
     const question=link?menu.question.replace(link,'').trim():menu.question;
     const token=randomBytes(16).toString('hex');
     const items=menu.options.map((option,index)=>({option,index}));
