@@ -98,7 +98,7 @@ Kirim lampiran .txt untuk data gudang. Jika ingin menempel teks langsung, ketik 
 
 ### Jawaban AI di grup
 
-Di grup tempat bot toko jadi admin, anggota baru menerima pesan selamat datang dengan petunjuk untuk tag bot dan tombol **Buka Katalog & Order**. Jika anggota hanya tag bot, bot membalas dengan ajakan untuk menulis pertanyaan. Kedua pesan ini memakai teks tetap dan tidak memakai kuota model.
+Di grup tempat bot toko jadi admin, anggota baru menerima pesan selamat datang dengan petunjuk untuk tag bot dan tombol **Buka Katalog & Order**. Pesan selamat datang memakai teks tetap. Tag bot tanpa teks tambahan diproses oleh AI grup, yang juga menerima konteks jika tag dikirim sebagai balasan.
 
 Di grup atau supergrup tempat bot toko jadi admin, anggota bisa mengetik `@mazystoreid_bot Apa bedanya Gemini inject dan non-inject?` dengan username bot toko yang aktif. Balas jawaban bot langsung untuk bertanya lagi tanpa tag. Bot memakai maksimal dua putaran terakhir dari rangkaian balasan selama satu jam. Jika konteks itu sudah lewat atau proses bot baru dimulai, bot memakai teks pesan yang dibalas. Tag pada balasan ke anggota lain juga bisa menyertakan teks pesan yang dikutip. Bot memakai pengaturan model yang sama dengan Bot AI admin dan hanya mengirim konteks balasan yang relevan.
 
