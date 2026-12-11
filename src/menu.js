@@ -19,8 +19,10 @@ export class InteractiveMenu {
     const pages=Math.max(1,Math.ceil(content.length/pageSize));
     const page=Math.max(0,Math.min(menu.page || 0,pages-1));
     const startIndex=page*pageSize;
-    const isCatalog=menu.route==='buyer' && ['menu','variant'].includes(menu.view?.stage) ||
-      menu.route==='admin' && ['categories','variants'].includes(menu.view?.screen);
+    const isCatalogDetail=menu.route==='buyer' && menu.view?.stage==='variant' ||
+      menu.route==='admin' && menu.view?.screen==='variants';
+    const isCatalog=isCatalogDetail || menu.route==='buyer' && menu.view?.stage==='menu' ||
+      menu.route==='admin' && menu.view?.screen==='categories';
     const shown=content.slice(startIndex,startIndex+pageSize).map((item,index)=>({...item,number:(isCatalog?startIndex:0)+index+1}));
     const descriptions=shown.map(({option,number},index)=>{
       const [title,...details]=option.label.trim().split('\n').map(line=>line.trim()).filter(Boolean);
@@ -48,10 +50,8 @@ export class InteractiveMenu {
     }
     if(link)keyboard.unshift([{text:menu.urlLabel || (/CLAIM/.test(question)?'CLAIM':/HUBUNGI BUYER/.test(question)?'Hubungi buyer':'Hubungi admin'),url:link,style:'success'}]);
     const username=this.transport.client?.me?.username;
-    if(isCatalog && username){
-      const categoryId=menu.view.categoryId;
-      const target=categoryId ? 'katalog_'+categoryId : 'katalog';
-      keyboard.push([{text:'Salin Link Katalog',copy_text:{text:'https://t.me/'+username+'?start='+target}}]);
+    if(isCatalogDetail && menu.view.categoryId && username){
+      keyboard.push([{text:'Salin Link Katalog',copy_text:{text:'https://t.me/'+username+'?start=katalog_'+menu.view.categoryId}}]);
     }
     const {question:ignoredQuestion,footer:ignoredFooter,edit,...reference}=menu;
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.

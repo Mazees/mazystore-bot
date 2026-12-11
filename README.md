@@ -54,7 +54,7 @@ Referensi tombol disimpan terenkripsi tanpa kedaluwarsa. Setiap klik memeriksa p
 
 ## Katalog dan gudang
 
-Tombol **Salin Link Katalog** tersedia di katalog utama serta daftar varian pada menu Admin dan Buyer. Link katalog utama membuka daftar produk, sedangkan link dari daftar varian langsung membuka katalog produk tersebut di chat pribadi bot. Telegram dapat meminta penerima menekan **Mulai** saat pertama kali membuka bot.
+Tombol **Salin Link Katalog** tersedia setelah membuka satu katalog di menu Admin atau Buyer. Link langsung membuka daftar varian katalog tersebut di chat pribadi bot. Telegram dapat meminta penerima menekan **Mulai** saat pertama kali membuka bot.
 
 Admin dapat menambah, mengubah, atau menghapus kategori dan varian. Semua penghapusan memerlukan konfirmasi. Riwayat order menyimpan snapshot sendiri sehingga perubahan atau penghapusan produk tidak mengubah transaksi lama.
 
