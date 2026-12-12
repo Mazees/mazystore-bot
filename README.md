@@ -52,6 +52,14 @@ Order manual menjadi Diproses dan menampilkan tombol CLAIM ke akun Telegram prib
 
 Order otomatis mengalokasikan stok saat checkout, mengirim satu unit per pesan, dan menjadi Selesai setelah semua kiriman berhasil dicatat. Barang tidak dikirim ulang otomatis ketika hasil kiriman meragukan. Periksa chat buyer sebelum menandai pesanan selesai atau memulai refund. Telegram tidak menyediakan kunci idempotensi pengiriman; timeout setelah kirim dapat berarti pesan sudah sampai.
 
+## Tiket klaim dan bantuan
+
+Untuk mengaktifkan tiket, buat supergrup Telegram privat khusus admin dan aktifkan **Topik**. Tambahkan bot toko sebagai admin dengan izin **Kelola Topik**. Isi `TICKET_FORUM_ID` di `.env` dengan ID supergrup berawalan `-100`, lalu restart bot. Dari tautan pesan privat berbentuk `https://t.me/c/1234567890/…`, contoh ID grupnya `-1001234567890`. Alur kontak pribadi tetap tersedia selama `TICKET_FORUM_ID` kosong.
+
+Buyer menekan **Klaim Pesanan** setelah pembayaran pesanan manual disetujui, atau menekan **Laporkan Masalah** dan mengirim teks atau foto. Menu **Hubungi admin** dan `/tiket` membuka **Tiket Saya**, termasuk bantuan umum serta pilihan untuk melaporkan pesanan lama. Satu klaim dibuat per pesanan. Setiap pesanan bisa memiliki satu laporan aktif pada satu waktu. Balasan admin langsung muncul di chat buyer dengan tombol **Balas Tiket**. Buyer membuka **Tiket Saya** untuk memeriksa status atau delapan pesan terakhir.
+
+Setiap tiket membuat satu topik di forum. Hanya akun `ADMIN_TELEGRAM_ID` yang bisa menggunakan **Balas Buyer** dan **Tandai Selesai**. Gunakan identitas akun admin saat membalas. Obrolan biasa di forum menjadi catatan internal. Menyelesaikan tiket klaim juga menandai pesanan manual selesai. Data tiket dan antreannya disimpan dalam SQLite terenkripsi di `TELEGRAM_DATA_DIR`.
+
 Referensi tombol disimpan terenkripsi tanpa kedaluwarsa. Setiap klik memeriksa pemilik, chat, pesan, status, dan versi data. Klik ganda tidak menggandakan transaksi. Shortcut reply `/setujui`, `/selesai`, `/tolakbukti alasan`, `/batal alasan`, dan `/refund alasan` tersedia pada notifikasi order Telegram. Pesan WA lama tidak menjadi tombol Telegram.
 
 ## Katalog dan gudang

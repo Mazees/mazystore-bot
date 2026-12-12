@@ -1,10 +1,13 @@
 import { AdminNavigation } from './admin/navigation.js';
 import { BuyerNavigation } from './buyer.js';
+import { SupportTickets } from './tickets.js';
 export { labels } from './buyer.js';
 export class StoreBot {
   constructor(api,transport,config,local,runtime=()=>({telegram:Boolean(transport.client)}),reportError=()=>{}) {
     this.api=api;this.transport=transport;this.config=config;this.local=local;
     this.admin=new AdminNavigation(api,transport,local,runtime,config,reportError);
+    this.support=config.ticketForumId ? new SupportTickets(api,transport,local,config,this.admin.testimonials) : null;
+    transport.support=this.support;
     this.buyer=new BuyerNavigation(api,transport,config,local);
   }
   async menuChoice(record,index,message) {
@@ -24,7 +27,7 @@ export class StoreBot {
       if(option?.type==='order')return this.buyer.giveaway.detail(message,option.id);
     }
     if(message.refreshMenu)return this.buyer.handle({...message,text:'',refreshMenu:true,menuView:m.view});
-    if(m.route==='giveaway' && option?.command)return this.buyer.handle({...message,text:option.command,buttonAction:true});
+    if(m.route==='giveaway' && option?.command)return this.buyer.handle({...message,text:option.command,buttonAction:true,boundOrderId:m.orderId});
     if(m.route==='command')return this.buyer.handle({...message,text:message.repeated?'/pesanan':option.command,buttonAction:true,menuView:m.view,boundOrderId:m.orderId,boundVersion:m.version});
     if(m.route==='buyer')return this.buyer.handle({...message,text:'',menuOption:option,menuView:m.view});
   }
@@ -38,7 +41,7 @@ export class StoreBot {
       owner.session.mode='admin';return this.admin.handle(message,owner);
     }
     if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
-    const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar'].includes(command);
+    const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar','/tiket','/klaim','/lapor'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
     return this.buyer.handle({...message,customer:owner});
   }

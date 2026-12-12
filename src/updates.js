@@ -10,6 +10,19 @@ export class TelegramUpdates {
     let callback=update.callback_query,message=callback?.message || update.message;
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+    if(this.bot.support && String(message?.chat?.id)===this.bot.support.forumId){
+      const key='telegram:ticket-forum:'+update.update_id;
+      if(this.local.hasSeen(key))return;
+      try {await this.bot.support.handleForum(update);}
+      catch(error){
+        this.report({code:error.code || 'TICKET_FORUM',status:error.status || 0});
+        if(callback?.from && identity(callback.from.id)===this.config.adminId || !callback && message.from && identity(message.from.id)===this.config.adminId) {
+          await this.transport.send(this.bot.support.forumId,{threadId:message.message_thread_id,text:'Permintaan tiket belum dapat dipastikan. Periksa status sebelum mencoba lagi.'}).catch(()=>{});
+        }
+      }
+      this.local.markSeen(key);
+      return;
+    }
     if(!callback && ['group','supergroup'].includes(message?.chat?.type)){
       if(message.new_chat_members?.length)return this.welcomeMembers(update);
       this.groupAi?.handle(update);
@@ -29,6 +42,7 @@ export class TelegramUpdates {
     if(photo)event.image=async()=>{if(Number(photo.file_size || 0)>this.config.maxImageBytes)throw new Error('Gambar terlalu besar. Maksimal 5 MB.');return photo.file_id;};
     if(!callback && message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
     try {
+      if(this.bot.support && await this.bot.support.handleBuyer(update,buyer)){this.local.markSeen(seen);return;}
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
         if(/^\/start(?:\s|$)/.test(text)){

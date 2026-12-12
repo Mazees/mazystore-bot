@@ -16,7 +16,7 @@ export class GiveawayNavigation {
         if (order.delivery_mode==='manual' && order.status==='processing') {
           await this.transport.text(this.config.adminId,renderMessage('ADMIN · GIVEAWAY',[
             `ID: ${order.id}\nPenerima: ${buyer.slice(3)}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: Rp0`,
-            'Hadiah sudah diklaim. Hubungi penerima untuk mengirim barang, lalu tandai pesanan selesai.',
+            this.transport.support ? 'Hadiah sudah diklaim. Penerima bisa membuka tiket lewat tombol Klaim Pesanan.' : 'Hadiah sudah diklaim. Hubungi penerima untuk mengirim barang, lalu tandai pesanan selesai.',
           ]),'giveaway:'+order.id+':manual',{buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction',audience:'admin'});
         }
         return this.orderCard(message,order);
@@ -38,10 +38,10 @@ export class GiveawayNavigation {
   orderCard(message,order) {
     const instruction=order.status==='processing' ? order.delivery_mode==='manual' ?
       'Menunggu pengiriman admin. Kamu bisa menghubungi admin dari menu.' : 'Bot sedang menyiapkan pengiriman barang ke chat ini.' : '';
-    return this.menus.create(message.jid,{buyer:message.buyer,route:'giveaway',banner:false,edit:message.menuCard,
+    return this.menus.create(message.jid,{buyer:message.buyer,route:'giveaway',banner:false,edit:message.menuCard,orderId:order.id,
       question:renderMessage('MAZY STORE · GIVEAWAY',[
         `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: Rp0\nStatus: ${orderStatus(order)}`,instruction,
-      ]),options:[{type:'history',label:'Riwayat Giveaway',buttonText:'Riwayat Giveaway'},menuOption,helpOption],
+      ]),options:[...(this.transport.support?.orderOptions(order) || []),{type:'history',label:'Riwayat Giveaway',buttonText:'Riwayat Giveaway'},menuOption,helpOption],
     });
   }
 

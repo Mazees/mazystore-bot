@@ -154,6 +154,12 @@ export async function storeRequest(db, pathName, method, body) {
   }
   if (resource === 'customers' && id) {
     if (method === 'GET' && !sub) return customer(db,id);
+    if (method === 'GET' && sub === 'orders') {
+      const offset=Number(url.searchParams.get('offset') || 0);
+      if (!isBuyer(id) || !Number.isSafeInteger(offset) || offset<0) fail(400,'Permintaan pesanan tidak valid.');
+      const {results}=await sql(db,'SELECT id,product,variant,status,delivery_mode,giveaway_id FROM orders WHERE buyer=? ORDER BY created_at DESC,id DESC LIMIT 11 OFFSET ?',id,offset).all();
+      return {items:results.slice(0,10),hasNext:results.length>10};
+    }
     if (method === 'PUT' && sub === 'session') {
       const state = await bodyOf(request,524288);
       if (!state || typeof state !== 'object' || Array.isArray(state) || JSON.stringify(state).length > 524288) fail(400, 'Sesi tidak valid.');

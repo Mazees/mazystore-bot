@@ -76,7 +76,7 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       const pending={action:args.action,reason:args.reason,key:ctx.key,version:args.expectedVersion};
       const updated=await executeOrderAction(api,order,pending,transport.autoPayment);
       let notificationQueued=true;
-      try {await notifyOrderAction(api,updated,pending,sendNotice(ctx.key),config.adminUsername);}
+      try {await notifyOrderAction(api,updated,pending,sendNotice(ctx.key),config.adminUsername,Boolean(transport.support));}
       catch {notificationQueued=false;}
       const testimonial=args.action==='complete' ? await testimonials.post(updated) : null;
       return {...orderView(updated),notificationQueued,testimonial};

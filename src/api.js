@@ -36,6 +36,7 @@ export class StoreApi {
   adminOrders(filter = 'all', dates = {}) { return this.call('/admin/orders?' + new URLSearchParams({filter,...dates})); }
   adminRevenue(dates) { return this.call('/admin/revenue?' + new URLSearchParams(dates)); }
   customer(buyer) { return this.call(`/customers/${encodeURIComponent(buyer)}`); }
+  customerOrders(buyer,offset=0) { return this.call(`/customers/${encodeURIComponent(buyer)}/orders?offset=${offset}`); }
   giveaways() { return this.call('/giveaways'); }
   giveaway(id) { return this.call('/giveaways/'+encodeURIComponent(id)); }
   createGiveaway(data) { return this.call('/giveaways','POST',data); }

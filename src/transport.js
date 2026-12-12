@@ -9,6 +9,7 @@ import { telegramId, telegramActionLink, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
 import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
+import { isPrivateTicketForum } from './tickets.js';
 
 const deliveryTitle = 'MAZY STORE | BARANG';
 const deliveryHeader = renderMessage(deliveryTitle);
@@ -41,6 +42,7 @@ export class Transport {
     const cache=content.assetKey?'telegram:file:'+this.client.me.id+':'+content.assetKey+assetVersion:null;
     let photo=cache&&this.store.authGet(cache) || content.image;
     const base={chat_id,parse_mode,reply_markup:content.markup || undefined};
+    const target={...base,message_thread_id:content.threadId,protect_content:content.protectContent};
     const sendFormatted=async (method, payload, field)=>{
       try { return await this.client.call(method,payload); }
       catch(error) {
@@ -80,13 +82,13 @@ export class Transport {
     }
     if(!sent){
       if(photo){
-        const result=await sendFormatted('sendPhoto',{...base,photo,caption:captionFits?caption:undefined,reply_markup:captionFits?base.reply_markup:undefined},'caption');
+        const result=await sendFormatted('sendPhoto',{...target,photo,caption:captionFits?caption:undefined,reply_markup:captionFits?base.reply_markup:undefined},'caption');
         const fileId=result.photo?.at(-1)?.file_id;
         if(cache&&fileId)this.store.authSet(cache,fileId);
         sent=result;
       }
       if(!photo || !captionFits){
-        for(let i=0;i<chunks.length;i++)sent=await sendFormatted('sendMessage',{...base,text:chunks[i],entities:i===0?content.entities:undefined,reply_markup:i===chunks.length-1?base.reply_markup:undefined},'text');
+        for(let i=0;i<chunks.length;i++)sent=await sendFormatted('sendMessage',{...target,text:chunks[i],entities:i===0?content.entities:undefined,reply_markup:i===chunks.length-1?base.reply_markup:undefined},'text');
         kind='text';
       }
     }
@@ -130,11 +132,14 @@ export class Transport {
     if(!admin && ['cancelled','completed','refunded'].includes(order.status)){
       this.store.authSet('proof-reason:'+orderId,null);
       await this.retirePaymentCards(jid,order);
+      if(this.support)return this.menus.create(jid,{buyer:order.buyer,route:'command',orderId:order.id,banner:false,question:text,
+        options:[...this.support.orderOptions(order),{label:'Tiket Saya',command:'/tiket'},{label:'Katalog utama',command:'/menu'}]});
       return this.send(jid,{text,markup:mainKeyboard});
     }
     if(!admin) {
       if(order.payment_method==='autogopay')await this.retirePaymentCards(jid,order);
       const options = [
+        ...(this.support?.orderOptions(order) || []),
         ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
         ...(['awaiting_payment','awaiting_proof','review'].includes(order.status) ? [{label:'Batalkan pesanan',command:'/batal'}] : []),
         {label:'Pesanan saya',command:'/pesanan'}, {label:'Hubungi admin',command:'/chat'}, {label:'Katalog utama',command:'/menu'},
@@ -209,6 +214,9 @@ export class Transport {
             const image = this.store.authGet(job.payload.mediaKey);
             if (!image) throw new Error('Gambar broadcast tidak tersedia.');
             content = {image:image.fileId || Buffer.from(image,'base64'),caption:job.payload.text,assetKey:job.payload.mediaKey,markup:job.payload.markup};
+          } else if (job.payload.kind==='ticket_message') {
+            const {text,image,threadId,markup,protectContent}=job.payload;
+            content={text,image,threadId,markup,protectContent,standardMarkdown:true};
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
             : { ...(job.payload.kind === 'delivery' ? deliveryMessage(job.payload.text) : {text:job.payload.text,html:job.payload.html}),markup:job.payload.markup };
@@ -216,6 +224,17 @@ export class Transport {
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {
+          if(['ticket_message','ticket_close'].includes(job.payload.kind) && job.payload.threadId){
+            if(job.jid!==this.support?.forumId || !isPrivateTicketForum(await this.client.call('getChat',{chat_id:job.jid}))) {
+              this.store.setStatus(job.id,'uncertain');
+              continue;
+            }
+          }
+          if(job.payload.kind==='ticket_close'){
+            await this.client.call('closeForumTopic',{chat_id:job.jid,message_thread_id:job.payload.threadId});
+            this.store.setStatus(job.id,'sent');
+            continue;
+          }
           if (job.payload.kind === 'delivery') {
             try { await this.api.delivery(job.payload.orderId,{mode:'start',part:job.payload.part}); }
             catch(error) {

@@ -44,7 +44,8 @@ export class AutoDelivery {
               if(testimonial.status!=='disabled')await this.transport.text(this.config.adminId,renderMessage('ADMIN · AUTOTESTI',[`ID: ${order.id}`,testimonial.message]),`delivery:${order.id}:testimoni`);
             },
             async()=>{
-              await this.transport.text(order.buyer,renderMessage('MAZY STORE · PESANAN',[`ID: ${order.id}\nStatus: Selesai`,'Seluruh barang telah dikirim oleh bot. /chat untuk bantuan.']),`delivery:${order.id}:completed`);
+              const context=this.transport.support ? {buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',audience:'buyer'} : null;
+              await this.transport.text(order.buyer,renderMessage('MAZY STORE · PESANAN',[`ID: ${order.id}\nStatus: Selesai`,'Seluruh barang telah dikirim oleh bot. /chat untuk bantuan.']),`delivery:${order.id}:completed`,context);
             },
             async()=>{
               await this.transport.text(this.config.adminId,renderMessage('ADMIN · PESANAN',[`ID: ${order.id}\nStatus: Selesai`,'Penyerahan otomatis selesai.']),`delivery:${order.id}:admin-completed`,{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'});

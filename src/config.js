@@ -15,11 +15,13 @@ export function loadConfig(env = process.env) {
   const maxQuantity = Number(env.MAX_QUANTITY || 100);
   const maxImageBytes = Number(env.MAX_IMAGE_BYTES || 5242880);
   const groupAiDailyLimit = Number(env.GROUP_AI_DAILY_LIMIT || 100);
+  const ticketForumId = env.TICKET_FORUM_ID?.trim() || '';
+  if (ticketForumId && !/^-100\d+$/.test(ticketForumId)) throw new Error('TICKET_FORUM_ID harus ID supergrup Telegram yang diawali -100.');
   if (!Number.isSafeInteger(maxQuantity) || maxQuantity < 1 || maxQuantity > 100) throw new Error('MAX_QUANTITY harus 1–100.');
   if (!Number.isSafeInteger(maxImageBytes) || maxImageBytes < 1 || maxImageBytes > 5242880) throw new Error('MAX_IMAGE_BYTES maksimal 5242880.');
   if (!Number.isSafeInteger(groupAiDailyLimit) || groupAiDailyLimit < 0) throw new Error('GROUP_AI_DAILY_LIMIT harus bilangan bulat nonnegatif.');
   const qris = (env.QRIS_PAYLOAD || (env.QRIS_PAYLOAD_FILE ? readFileSync(resolve(env.QRIS_PAYLOAD_FILE), 'utf8') : '')).trim();
   if (!qris) throw new Error('Isi QRIS_PAYLOAD atau QRIS_PAYLOAD_FILE di .env.');
   const { merchant } = validateQris(qris, env.EXPECTED_MERCHANT || 'MZ STORE');
-  return {autogopayKey:env.AUTOGOPAY_API_KEY?.trim() || '',botToken:env.TELEGRAM_BOT_TOKEN,adminId:'tg:'+env.ADMIN_TELEGRAM_ID,adminUsername:env.ADMIN_TELEGRAM_USERNAME,accountId:env.CLOUDFLARE_ACCOUNT_ID,databaseId:env.CLOUDFLARE_DATABASE_ID,apiToken:env.CLOUDFLARE_API_TOKEN,dataKey:env.DATA_KEY,dataDir:resolve(env.TELEGRAM_DATA_DIR || 'data/telegram'),qris,merchant,maxQuantity,maxImageBytes,groupAiDailyLimit,logLevel:env.LOG_LEVEL || 'info'};
+  return {autogopayKey:env.AUTOGOPAY_API_KEY?.trim() || '',botToken:env.TELEGRAM_BOT_TOKEN,adminId:'tg:'+env.ADMIN_TELEGRAM_ID,adminUsername:env.ADMIN_TELEGRAM_USERNAME,accountId:env.CLOUDFLARE_ACCOUNT_ID,databaseId:env.CLOUDFLARE_DATABASE_ID,apiToken:env.CLOUDFLARE_API_TOKEN,dataKey:env.DATA_KEY,dataDir:resolve(env.TELEGRAM_DATA_DIR || 'data/telegram'),qris,merchant,maxQuantity,maxImageBytes,groupAiDailyLimit,ticketForumId,logLevel:env.LOG_LEVEL || 'info'};
 }
