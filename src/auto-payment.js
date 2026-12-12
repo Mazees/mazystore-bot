@@ -1,6 +1,7 @@
 import { AutoGoPay, verifiedStatus } from './autogopay.js';
 import { renderMessage } from './ui.js';
 import { expiryReason } from './payment-deadline.js';
+import { orderDetails } from './admin/render.js';
 
 export class AutoPayment {
   constructor(api, transport, config, report = () => {}) {
@@ -21,8 +22,8 @@ export class AutoPayment {
       try{
         const p=await this.gateway.generate(order.total);
         await this.sql("UPDATE autogopay_payments SET transaction_id=?,provider_order_id=?,qr_string=?,expiry_time=?,state='pending' WHERE order_id=? AND state='generating'",p.transaction_id,p.order_id,p.qr_string,p.expiry_time||null,order.id).run();
-      }catch{
-        await this.transport.text(this.config.adminId,'AutoGoPay: QRIS belum dapat dipastikan untuk '+order.id+'. Periksa dashboard; jangan generate ulang.', 'autogopay:uncertain:'+order.id);
+      }catch(error){
+        this.report({event:'autogopay_generate_uncertain',orderId:order.id,code:error.code || 'NETWORK',status:error.status || 0});
       }
     }
     const p=await this.payment(order.id);
@@ -68,15 +69,17 @@ export class AutoPayment {
       this.sql("UPDATE autogopay_payments SET state=? WHERE order_id=? AND state='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",state,p.order_id,p.order_id,key),
       this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin',? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,auditAction,reason,p.order_id,key)
     ]);
-    if(!result[0].meta.changes)return;
+    if(!result[0].meta.changes || state!=='settlement')return;
     const order=await this.api.order(p.order_id);
-    if(state==='settlement' && order.delivery_mode==='auto')this.api.onDelivery?.();
-    const message=renderMessage('MAZY STORE · PEMBAYARAN',[ 'ID: '+order.id, state==='settlement'?'Pembayaran terverifikasi. Pesanan diproses. /pesanan untuk melihat status.':'QRIS berakhir atau dibatalkan. Silakan buat pesanan baru.']);
+    if(order.delivery_mode==='auto')this.api.onDelivery?.();
+    const context={buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'};
+    const paid=renderMessage('MAZY STORE · PEMBAYARAN BERHASIL',[orderDetails(order),'Pembayaran QRIS terverifikasi oleh AutoGoPay.']);
+    await this.transport.text(this.config.adminId,paid,key+':admin',{...context,audience:'admin'});
     // The expiry worker queues expiry notices. Other buyer cards are rendered by the interactive handler.
-    if(state==='settlement' && action?.action==='expire_payment'){
-      await this.transport.text(order.buyer,message,key+':buyer',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction',audience:'buyer'});
+    if(action?.action==='expire_payment'){
+      const message=renderMessage('MAZY STORE · PEMBAYARAN',['ID: '+order.id,'Pembayaran terverifikasi. Pesanan diproses. /pesanan untuk melihat status.']);
+      await this.transport.text(order.buyer,message,key+':buyer',{...context,audience:'buyer'});
     }
-    await this.transport.text(this.config.adminId,message,key+':admin',{buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'});
   }
   cancel(order,action){
     if (this.cancellations.has(order.id)) return this.cancellations.get(order.id);

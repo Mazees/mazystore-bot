@@ -46,6 +46,8 @@ Alur pembelian: kategori → varian → jumlah → QRIS → Kirim Bukti Pembayar
 
 Buyer dapat membatalkan sebelum pembayaran disetujui. Setelah persetujuan, admin menawarkan refund dengan alasan, buyer menyetujui, lalu admin mengembalikan uang dan menandai refund selesai.
 
+Admin menerima notifikasi order AutoGoPay setelah pembayaran terverifikasi. Untuk pembayaran manual, bot mengirim foto bukti saat buyer mengunggahnya agar admin dapat memverifikasi pembayaran. Buyer tetap menerima informasi jika pembayaran kedaluwarsa.
+
 Order manual menjadi Diproses dan menampilkan tombol CLAIM ke akun Telegram pribadi admin dengan draft rincian pembelian. Buyer mengirim draft tersebut sendiri. Penyerahan barang dan OTP dilakukan langsung dengan admin; bot tidak meneruskan percakapan. Admin menandai Selesai setelah penyerahan. Link kontak buyer mengikuti pengaturan privasi Telegram.
 
 Order otomatis mengalokasikan stok saat checkout, mengirim satu unit per pesan, dan menjadi Selesai setelah semua kiriman berhasil dicatat. Barang tidak dikirim ulang otomatis ketika hasil kiriman meragukan. Periksa chat buyer sebelum menandai pesanan selesai atau memulai refund. Telegram tidak menyediakan kunci idempotensi pengiriman; timeout setelah kirim dapat berarti pesan sudah sampai.

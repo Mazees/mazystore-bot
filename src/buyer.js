@@ -134,7 +134,6 @@ export class BuyerNavigation {
       if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
       const order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')});
       await this.transport.payment(c.buyer,order,`${event}:payment`,paymentMenu(order));
-      await say(renderMessage('ORDER BARU',[orderText(order),'Buyer belum diverifikasi membayar.\nReply pesan ini dengan /batal untuk membatalkan.']),this.config.adminId,{...context,orderId:order.id});
       await save({stage:'ordered'});
     };
     const submitProof = async () => {
@@ -185,7 +184,6 @@ export class BuyerNavigation {
           ? info('Pembatalan belum dikonfirmasi. Periksa /pesanan.')
           : active();
         await save({ stage: 'menu' });
-        await notice(renderMessage('ORDER DIBATALKAN BUYER', [orderText(updated)]));
         const cancelled = 'Pesanan dibatalkan. Jika sudah terlanjur membayar, ketik /chat dan kirim bukti langsung ke admin.';
         return automatic ? info(cancelled) : this.transport.proofResult(message.jid,updated.id,cancelled);
       }
@@ -215,9 +213,7 @@ export class BuyerNavigation {
       if (!c.order) return info('Belum ada order aktif. Ketik /menu.');
       if(c.order.status==='awaiting_payment' && !message.buttonAction)return paymentNavigation(c.order);
       if (c.order.status === 'awaiting_payment') {
-        const updated = await action('done');
-        c.order = updated;
-        await notice(renderMessage('MENUNGGU BUKTI BAYAR', [orderText(updated), 'Buyer memilih Kirim Bukti Pembayaran. Tunggu foto bukti dan periksa uang masuk.', 'Reply bukti: /setujui\n/batal - Batalkan pesanan']));
+        c.order = await action('done');
       }
       else if (c.order.status !== 'awaiting_proof') return active();
       return requestProof();
