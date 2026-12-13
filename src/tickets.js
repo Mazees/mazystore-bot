@@ -8,6 +8,9 @@ const orderIdPattern = /^MZ-[A-Fa-f0-9]{16}$/;
 const commandPattern = /^\s*\/([a-z_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i;
 const replyMarkup = {inline_keyboard:[row('Balas','sc:reply')]};
 
+const profileUsername = profile => /^[A-Za-z0-9_]{1,32}$/.test(profile?.username || '') ? '@'+profile.username : '';
+const profileTopicName = profile => [...(profile?.name?.replace(/\s+/gu,' ').trim() || profileUsername(profile))].slice(0,128).join('');
+
 export const isPrivateTicketForum = chat => chat?.type==='supergroup' && chat.is_forum && !chat.username && !chat.active_usernames?.length;
 
 export function ticketForumFromLink(value) {
@@ -135,10 +138,8 @@ export class SupportTickets {
   }
   async ensureTopic(buyer,profile) {
     const current=this.buyerTopic(buyer);
-    const username=/^[A-Za-z0-9_]{1,32}$/.test(profile?.username || '') ? '@'+profile.username : '';
-    const displayName=profile?.name?.replace(/\s+/gu,' ').trim();
-    const account=displayName || username;
-    const name=[...(account || current?.name || 'ID '+telegramId(buyer))].slice(0,128).join('');
+    const username=profileUsername(profile);
+    const name=profileTopicName(profile) || current?.name || 'ID '+telegramId(buyer);
     const client=this.transport.client;
     await verifyTicketForum(client,this.forumId);
     if(current){
@@ -342,9 +343,16 @@ export class SupportTickets {
     if(!reference && !legacyReply && (message.photo?.length || message.document) && needsProof((await this.api.customer(buyer)).order))return false;
     if(!message.message_id || !hasContent(message))return false;
     if(oldRef?.action==='report' && oldRef.orderId && !await this.ownedOrder(buyer,oldRef.orderId))return false;
-    const topic=this.buyerTopic(buyer) || await this.prepareTopic(buyer,telegramProfile(message.from));
+    const profile=telegramProfile(message.from);
+    const current=this.buyerTopic(buyer);
+    const topic=current || await this.prepareTopic(buyer,profile);
     this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null);
     if(reference?.promptId)await this.deletePrompt(buyer,reference.promptId);
+    const latestName=profileTopicName(profile);
+    if(current && latestName && latestName!==current.name){
+      // Relay first. A failed rename can be retried on the next message.
+      await this.prepareTopic(buyer,profile).catch(()=>{});
+    }
     return true;
   }
 
