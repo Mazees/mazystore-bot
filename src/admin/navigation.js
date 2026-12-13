@@ -1,10 +1,10 @@
 import { Promotions } from '../promotions.js';
 import { SocialLinks } from '../social-links.js';
-import { literal } from '../telegram.js';
+import { literal, telegramId } from '../telegram.js';
 import { parseStock, encryptStock, decryptStock, availability } from '../inventory.js';
 import { randomUUID } from 'node:crypto';
 import { screen, orderDetails, variantDetails, money, phone, date, statusLabels, orderStatus } from './render.js';
-import { orderActions, actionLabels, requiresReason, executeOrderAction, notifyOrderAction } from './actions.js';
+import { orderActions, orderMenuActions, actionLabels, requiresReason, executeOrderAction, notifyOrderAction } from './actions.js';
 import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
@@ -104,7 +104,7 @@ export class AdminNavigation {
           if (error.status !== 404) throw error;
           return await ctx.send(message.jid, renderMessage('ADMIN · KONTAK', ['Referensi tidak dikenali. Tidak ada pesan yang diteruskan.', 'Buka /admin → Pesanan & pembayaran → pilih pesanan → Hubungi buyer.']), null);
         }
-        if (ref.kind !== 'menu') return await this.contact(ctx, ref.buyer, ref.order_id);
+        if (ref.kind !== 'menu') return await this.contact(ctx,ref.order_id ? await this.api.order(ref.order_id) : {buyer:ref.buyer,id:'-'});
         if (!ctx.state || ctx.state.uiVersion !== UI_VERSION) return await this.show(ctx, { screen: 'home' }, 'Menu diperbarui. Mulai dari sini.');
         if (ref.menu_token !== ctx.state.token) return await this.show(ctx, ctx.state, 'Menu yang dibalas sudah lama. Pilih dari menu terbaru.');
       }
@@ -175,13 +175,30 @@ export class AdminNavigation {
     const ctx={owner,message,state:{screen:'order',orderId:order.id,version:order.version,back:{screen:'orders',filter:'all'}},send:(jid,text,context)=>this.transport.text(jid,text,message.id+':'+randomUUID(),context),save:async state=>{ctx.state=state;await this.api.session(owner.buyer,{...owner.session,admin:state});}};
     if(!order.buyer.startsWith('tg:'))return this.show(ctx,ctx.state,'Riwayat WhatsApp hanya dapat dibaca.');
     const choice=menu.options[index];
+    if(choice.id==='contact')return this.contact(ctx,order);
     if(message.repeated || order.status!==menu.status || menu.version !== undefined && order.version !== menu.version || !orderActions(order).some(a=>a.id===choice.id))return this.show(ctx,ctx.state,'Status pesanan berubah. Pilih tindakan dari detail terbaru.');
     return this.select(ctx,{type:'orderAction',id:choice.id},message.actionKey || message.id);
   }
 
-  async contact(ctx, buyer, orderId = null) {
-    const content = buyerContact(orderId ? await this.api.order(orderId) : {buyer,id:'-'});
-    await ctx.send(ctx.message.jid, content, null);
+  async contact(ctx,order) {
+    const {message}=ctx;
+    const support=this.transport.support;
+    if(!support || !order.buyer.startsWith('tg:'))return ctx.send(message.jid,buyerContact(order),null);
+    const url=await support.openAdminTopic(order.buyer);
+    const button={text:'Buka Topik Buyer',url};
+    const keyboard=message.cardKeyboard;
+    if(keyboard?.some(row=>row.some(item=>item.callback_data===message.buttonReply))){
+      try {
+        return await this.transport.client.call('editMessageReplyMarkup',{
+          chat_id:telegramId(message.jid),message_id:Number(message.cardId),
+          reply_markup:{inline_keyboard:keyboard.map(row=>row.map(item=>item.callback_data===message.buttonReply ? button : item))},
+        });
+      } catch(error) {
+        if(error.notModified)return;
+        if(!error.editUnavailable && error.status!==400)throw error;
+      }
+    }
+    return this.transport.send(message.jid,{text:'Topik chat buyer siap dibuka.',markup:{inline_keyboard:[[button]]}});
   }
 
   async shortcut(ctx, command, reason, event) {
@@ -374,7 +391,7 @@ export class AdminNavigation {
       const order = await this.api.order(s.orderId);
       s.version = order.version;
       path += ' › Pesanan › Detail';
-      body = `${orderDetails(order)}${order.status === 'review' ? '\nPeriksa uang masuk sebelum menyetujui.\n' : ''}\n${choices(orderActions(order).map(a => ({ ...a, type: 'orderAction' })))}`;
+      body = `${orderDetails(order)}${order.status === 'review' ? '\nPeriksa uang masuk sebelum menyetujui.\n' : ''}\n${choices(orderMenuActions(order,this.transport.support).map(a => ({ ...a, type: 'orderAction' })))}`;
       if (order.delivery_mode === 'auto') choices([{type:'orderStock',label:'Lihat barang yang dialokasikan'}]);
 
     } else if (s.screen === 'stockList') {
@@ -612,9 +629,9 @@ export class AdminNavigation {
     if (option.type === 'orderAction') {
       const order = await this.api.order(s.orderId);
       if(!order.buyer.startsWith('tg:'))return this.show(ctx,location(s),'Riwayat WhatsApp hanya dapat dibaca.');
+      if (option.id === 'contact') return this.contact(ctx,order);
       if (order.version !== s.version) return this.show(ctx, location(s), 'Order berubah. Pilih lagi dari detail terbaru.');
       if (!orderActions(order).some(a => a.id === option.id)) return this.show(ctx, location(s), 'Tindakan tidak lagi tersedia.');
-      if (option.id === 'contact') return this.contact(ctx, order.buyer, order.id);
       if (option.id === 'post') return this.postTestimonial(ctx, order, true);
       const pending = { kind: 'order', action: option.id, version: order.version, key: `${event}:order:${option.id}` };
       const next = child(s, { screen: 'input', orderId: order.id, pending });

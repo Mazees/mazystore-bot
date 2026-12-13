@@ -20,6 +20,16 @@ export function orderActions(order) {
   choices.push({ id: 'contact', label: 'Hubungi buyer' });
   return choices;
 }
+export function orderMenuActions(order,support) {
+  const options=orderActions(order);
+  const contact=options.find(option=>option.id==='contact');
+  if(contact){
+    const url=support?.topicUrl(order.buyer);
+    contact.buttonText=url?'Buka Topik Buyer':'Hubungi Buyer';
+    if(url)contact.url=url;
+  }
+  return options;
+}
 export const actionLabels = {
   approve: 'Setujui pembayaran', reject_proof: 'Minta bukti ulang', complete: 'Selesaikan pesanan',
   refund: 'Tawarkan refund ke buyer', refund_complete: 'Konfirmasi refund selesai', cancel: 'Batalkan pesanan', clear_cancel: 'Lanjutkan setelah kesepakatan buyer',

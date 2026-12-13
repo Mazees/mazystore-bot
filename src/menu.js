@@ -37,7 +37,11 @@ export class InteractiveMenu {
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
     const text=[body,menu.footer].filter(Boolean).join('\n\n')+'\n\n━━━━━━━━━━━━━━━━━━━━';
     const keyboard=[];
-    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>({text:option.buttonText || '['+number+']',style:style(option),callback_data:'m:'+token+':'+index})));
+    const itemButton = (option,index,text) => ({
+      text,style:style(option),
+      ...(option.url ? {url:option.url} : {callback_data:'m:'+token+':'+index}),
+    });
+    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>itemButton(option,index,option.buttonText || '['+number+']')));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
     for(let i=0;i<actions.length;i+=2)keyboard.push(actions.slice(i,i+2).map(({option,index})=>({text:option.label,style:style(option),callback_data:'m:'+token+':'+index})));
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
@@ -77,7 +81,7 @@ export class InteractiveMenu {
     const menuCard={id:record.id,kind:record.kind,fileId:record.fileId,assetKey:record.assetKey};
     if(match[2].startsWith('p'))return onChoose(record,-1,{...message,refreshMenu:true,navigationPage:Number(match[2].slice(1)),menuCard});
     const index=Number(match[2]),option=record.menu.options[index];
-    if(!option)return;
+    if(!option || option.url)return;
     const repeated=record.done.includes(index);
     await onChoose(record,index,{...message,menuCard,actionKey:'menu:'+match[1]+':'+index,repeated});
     if(mutates(option)&&!repeated)this.local.authSet(key,{...record,done:[...record.done,index]});

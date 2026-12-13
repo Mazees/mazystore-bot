@@ -3,7 +3,7 @@ import { needsProof, proofKeyboard, proofCaption } from './proof.js';
 import { createHash } from 'node:crypto';
 import { InteractiveMenu } from './menu.js';
 import { orderStatus } from './admin/render.js';
-import { orderActions } from './admin/actions.js';
+import { orderMenuActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
 import { telegramId, telegramActionLink, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
@@ -153,7 +153,7 @@ export class Transport {
     }
     text=text.replace(/^Status:.*$/gm,'Status: '+orderStatus(order));
     const question=text.split('\n').filter(line=>!/^\s*(Reply|\/(setujui|tolakbukti|batal|selesaikan|selesai|refund|lanjutkan))/.test(line)).join('\n');
-    return this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId,status:order.status,version:order.version,question,options:orderActions(order)});
+    return this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId,status:order.status,version:order.version,question,options:orderMenuActions(order,this.support)});
   }
   async payment(jid, order, id, menu = null) {
     const deadline=paymentDeadline(order);
@@ -197,7 +197,7 @@ export class Transport {
     if (!this.client) throw new Error('Telegram belum tersambung.');
     const order = context?.orderId && jid === this.config.adminId ? await this.api.order(context.orderId) : null;
     const result = order
-      ? await this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId:order.id,status:order.status,version:order.version,question:caption,options:orderActions(order)},buffer)
+      ? await this.menus.create(jid,{buyer:this.config.adminId,route:'order',orderId:order.id,status:order.status,version:order.version,question:caption,options:orderMenuActions(order,this.support)},buffer)
       : await this.send(jid, {image:buffer,caption});
     if (!result?.id) throw new Error('Pengiriman gambar belum terkonfirmasi.');
     if (context) this.store.enqueue('ref:' + result.id, jid, {context}, 'mapping', result.id);

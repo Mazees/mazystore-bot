@@ -33,6 +33,17 @@ export class SupportTickets {
 
   key(type,id) { return `support:${this.forumId}:${type}:${id}`; }
   buyerTopic(buyer) { return this.local.authGet(this.key('buyer',buyer)); }
+  topicUrl(buyer) {
+    const topic=this.buyerTopic(buyer);
+    return topic && `https://t.me/c/${this.forumId.slice(4)}/${topic.threadId}`;
+  }
+  async openAdminTopic(buyer) {
+    if(!this.buyerTopic(buyer)){
+      const {session}=await this.api.customer(buyer);
+      await this.prepareTopic(buyer,session?.profile?.username);
+    }
+    return this.topicUrl(buyer);
+  }
   setActive(buyer,active) { this.local.authSet(this.key('active',buyer),active || null); }
   send(jid,text,buttons=[],threadId) {
     return this.transport.send(jid,{text,standardMarkdown:true,markup:{inline_keyboard:buttons},threadId,protectContent:Boolean(threadId)});
