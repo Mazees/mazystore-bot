@@ -30,8 +30,7 @@ export class PaymentExpiry {
 
   async expire(order) {
     const action = {action:'expire_payment',actor:'admin',key:'payment-expired:'+order.id,reason:expiryReason,expectedVersion:order.version};
-    if (order.payment_method==='autogopay') await this.autoPayment.cancel(order,action);
-    else await this.api.action(order.id,action);
+    return order.payment_method==='autogopay' ? this.autoPayment.cancel(order,action) : this.api.action(order.id,action);
   }
 
   async queueNotices() {

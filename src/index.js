@@ -19,6 +19,7 @@ const local=new LocalStore(config.dataDir,config.dataKey),api=new StoreApi(confi
 const autoPayment=new AutoPayment(api,transport,config,details=>logger.warn(details,'AutoGoPay verification'));transport.autoPayment=autoPayment;
 const status={telegram:false,database:false,stopping:false};
 const expiry=new PaymentExpiry(api,autoPayment,transport,details=>logger.warn(details,'Kedaluwarsa pembayaran belum diproses'));
+transport.paymentExpiry=expiry;
 const runExpiry=()=>status.stopping || !status.telegram ? Promise.resolve() : expiry.tick().catch(error=>logger.warn({code:error.code,status:error.status},'Pengecekan batas pembayaran gagal'));
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});

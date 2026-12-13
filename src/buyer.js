@@ -5,12 +5,13 @@ import { createHash } from 'node:crypto';
 import { renderMessage } from './ui.js';
 import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
-import { paymentDeadlineText } from './payment-deadline.js';
+import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 import { GiveawayNavigation } from './giveaway.js';
 
 export const labels = statusLabels;
 const markUnavailable = (variant,label) => available(variant)>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
 const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
+const expiredPayment = order => Boolean(order && (order.status==='awaiting_payment' || order.status==='awaiting_proof' && order.payment_method==='manual') && Date.now()>=paymentDeadline(order));
 
 export class BuyerNavigation {
   constructor(api, transport, config, local) { this.local=local; this.socialLinks = new SocialLinks(local); this.menus=transport.menus; this.api = api; this.transport = transport; this.config = config; this.adminUsername = config.adminUsername; this.giveaway=new GiveawayNavigation(api,transport,config); }
@@ -59,6 +60,23 @@ export class BuyerNavigation {
           {label:'Batalkan pesanan',command:'/batal'},...(support?.orderOptions(order) || []),{label:'Hubungi admin',command:'/chat'}]};
     };
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
+    const expiredStatus = async () => {
+      const order=c.order;
+      const oldQr=message.boundOrderId===order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
+      await this.transport.retirePaymentCards(message.jid,order,oldQr);
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'command',banner:false,orderId:order.id,edit:oldQr?undefined:message.menuCard,
+        question:renderMessage('MAZY STORE · PEMBAYARAN',['ID Pesanan: '+order.id+'\nStatus: Batas waktu bayar habis',
+          'QRIS lama sudah tidak berlaku. Kamu bisa tetap membuka katalog. Pesanan lama harus selesai diperiksa sebelum membuat pesanan baru. Jika dana sudah terpotong, hubungi admin.']),
+        options:[{label:'Katalog utama',command:'/menu'},{label:'Hubungi admin',command:'/chat'}]});
+    };
+    const showPayment = async order => {
+      const result=await this.transport.payment(c.buyer,order,`${event}:payment`,paymentMenu(order));
+      if(result==='expired'){
+        c.order=order;
+        return expiredStatus();
+      }
+      return result;
+    };
     const active = async () => {
       if (!c.order) {
         const {items}=await api.giveawayHistory(c.buyer);
@@ -66,8 +84,9 @@ export class BuyerNavigation {
         return info('Tidak ada pesanan aktif. Ketik /menu untuk belanja atau /chat untuk menghubungi admin.');
       }
       if (c.order.giveaway_id) return this.giveaway.orderCard(message,c.order);
+      if(expiredPayment(c.order))return expiredStatus();
       if(needsProof(c.order))return requestProof();
-      if(c.order.status==='awaiting_payment')return this.transport.payment(c.buyer,c.order,`${event}:payment`,paymentMenu(c.order));
+      if(c.order.status==='awaiting_payment')return showPayment(c.order);
       const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto'
         ? await claimMessage(api, this.adminUsername, c.order, Boolean(support))
         : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
@@ -128,13 +147,23 @@ export class BuyerNavigation {
     };
     const checkout = async state => {
       if(message.repeated)return quantity(state,'Tombol pembayaran ini sudah digunakan. Periksa jumlah sebelum melanjutkan.');
+      if(expiredPayment(c.order)){
+        const oldOrder=c.order;
+        try { c.order=await this.transport.paymentExpiry.expire(oldOrder); }
+        catch(error) { if(error.status!==409)throw error; c.order=await api.order(oldOrder.id); }
+        if(c.order.status==='cancelled'){
+          await this.transport.retirePaymentCards(message.jid,c.order);
+          c.order=null;
+        }
+      }
+      if(c.order)return active();
       const v = (await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
       if(!v || available(v)<1)return quantity(state);
       const limit=Math.min(this.config.maxQuantity,available(v));
       if(!Number.isSafeInteger(state.quantity) || state.quantity<1 || state.quantity>limit)return quantity(state,'Stok atau batas jumlah berubah. Periksa kembali jumlah pesanan.');
       if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
       const order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')});
-      await this.transport.payment(c.buyer,order,`${event}:payment`,paymentMenu(order));
+      await showPayment(order);
       await save({stage:'ordered'});
     };
     const submitProof = async () => {
@@ -170,13 +199,30 @@ export class BuyerNavigation {
       if(command==='/klaim')return support.claim(c.buyer,orderId);
       if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId) : support.chooseOrder(c.buyer);
     }
+    if(command==='/start')await this.transport.keyboard(message.jid);
+    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
+    const option = message.menuOption;
+    if(command==='/menu' || command==='/start' || option?.type==='home')return menu();
+    if(option?.type==='category')return variants(option.id);
+    if(option?.type==='variant')return quantity({variantId:option.id});
+    if(option?.type==='quantitySet')return quantity({...message.menuView,quantity:option.quantity});
+    if(option?.type==='quantityCustom')return quantity(message.menuView,'',true);
+    if(option?.type==='quantityBack')return variants(message.menuView.categoryId);
+    if(option?.type==='quantityCheckout')return checkout(message.menuView);
+    const state = c.session;
+    if(!option && !command.startsWith('/') && !message.image && !message.hasDocument && state.buyerUiVersion===5 && ['quantity','quantity_custom'].includes(state.stage)) {
+      if(state.stage==='quantity')return quantity(state,'Pilih Masukkan kuantitas custom untuk mengetik jumlah di chat.');
+      const v=(await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
+      if(!v || available(v)<1)return quantity(state);
+      const limit=Math.min(this.config.maxQuantity,available(v));
+      if(!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text)<1 || Number(text)>limit)return quantity(state,'Masukkan angka bulat 1–'+limit+'.',true);
+      return quantity({...state,quantity:Number(text)});
+    }
     if(needsProof(c.order)) {
+      if(expiredPayment(c.order) && (command==='/pesanan' || command==='/done' || message.image))return expiredStatus();
       if(message.image)return submitProof();
       if(command!=='/batal')return requestProof(message.hasDocument ? 'Kirim sebagai Foto, bukan File.' : '');
     }
-    if(command==='/start')await this.transport.keyboard(message.jid);
-    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
-    if (command === '/menu' || command === '/start') return menu();
     if (command === '/pesanan') return active();
     if (command === '/chat' || command === '/tiket') return help();
     if (command === '/akhirichat') return info('Komunikasi sekarang langsung ke Telegram admin. Ketik /chat untuk link kontak, atau /menu untuk katalog.');
@@ -213,11 +259,13 @@ export class BuyerNavigation {
         if(c.order.status==='completed')return info('Pembayaran terverifikasi. Pesanan selesai.');
         return active();
       }
+      if(expiredPayment(c.order))return expiredStatus();
       const notice=result==='pending'?'Pembayaran belum terdeteksi. Jika sudah membayar, coba kembali beberapa saat lagi. Jangan bayar ulang.':result==='cooldown'?'Tunggu minimal 5 detik sebelum mengecek kembali.':'Pembayaran belum dapat diverifikasi. Coba lagi atau hubungi admin. Jangan bayar ulang.';
       return this.menus.create(message.jid,{...paymentMenu(c.order),question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(c.order),paymentDeadlineText(c.order),notice]),edit:message.menuCard});
     }
     if (command === '/done') {
       if (!c.order) return info('Belum ada order aktif. Ketik /menu.');
+      if(expiredPayment(c.order))return expiredStatus();
       if(c.order.status==='awaiting_payment' && !message.buttonAction)return paymentNavigation(c.order);
       if (c.order.status === 'awaiting_payment') {
         c.order = await action('done');
@@ -240,26 +288,9 @@ export class BuyerNavigation {
     if (command.startsWith('/')) return info('Perintah tersedia:\n/menu: katalog\n/pesanan: status order\n/done: kirim bukti pembayaran\n/batal: batalkan sebelum pembayaran disetujui\n/setujui: setujui penawaran refund\n/chat: link Telegram admin');
     if(!message.menuOption && !['quantity','quantity_custom'].includes(c.session.stage) && support?.hasOpen(c.buyer))return support.list(c.buyer);
     if (c.session.buyerUiVersion !== 5) return menu();
-    const state = c.session;
-    if (!message.menuOption && ['quantity','quantity_custom'].includes(state.stage) && !c.order) {
-      if(state.stage==='quantity')return quantity(state,'Pilih Masukkan kuantitas custom untuk mengetik jumlah di chat.');
-      const v=(await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
-      if(!v || available(v)<1)return quantity(state);
-      const limit=Math.min(this.config.maxQuantity,available(v));
-      if(!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text)<1 || Number(text)>limit)return quantity(state,'Masukkan angka bulat 1–'+limit+'.',true);
-      return quantity({...state,quantity:Number(text)});
-    }
-    const option = message.menuOption || (null);
-    if (option?.type === 'home') return menu();
     if (option?.type === 'help') return help();
     if (option?.type === 'order') return active();
     if (c.order) return active();
-    if(option?.type==='quantitySet')return quantity({...message.menuView,quantity:option.quantity});
-    if(option?.type==='quantityCustom')return quantity(message.menuView,'',true);
-    if(option?.type==='quantityCheckout')return checkout(message.menuView);
-    if(option?.type==='quantityBack')return variants(message.menuView.categoryId);
-    if (option?.type === 'category') return variants(option.id);
-    if (option?.type === 'variant') return quantity({ variantId: option.id });
     if (option?.type === 'quantity') return quantity(state);
     return info('Pilihan tidak valid. Pilih melalui tombol Menu.\n/menu: buka katalog\n/kembali: langkah sebelumnya');
   }

@@ -152,14 +152,13 @@ export class Transport {
   }
   async payment(jid, order, id, menu = null) {
     const deadline=paymentDeadline(order);
-    const expired=()=>this.send(jid,{text:'Batas waktu pembayaran habis. Jangan bayar QRIS pesanan ini. Gunakan /pesanan untuk melihat status.'});
-    if(Date.now()>=deadline)return expired();
+    if(Date.now()>=deadline)return 'expired';
     if(order.payment_method==='autogopay'){
       const p=await this.autoPayment.generate(order);
       const current=await this.api.order(order.id);
       if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
       const image=await renderQris(p.qr_string);
-      if(Date.now()>=deadline)return expired();
+      if(Date.now()>=deadline)return 'expired';
       const sent=await this.menus.create(jid,menu,image);
       this.rememberPaymentCard('autogopay:cards:'+order.id,sent.id);
       return sent;
@@ -174,7 +173,7 @@ export class Transport {
     this.store.authSet(key,[...new Set([...ids,id])].slice(-30));
   }
   async retirePaymentCards(jid,order,sourceCard){
-    if(order.buyer!==jid || order.status==='awaiting_payment')return;
+    if(order.buyer!==jid || order.status==='awaiting_payment' && Date.now()<paymentDeadline(order))return;
     const key=(order.payment_method==='autogopay'?'autogopay:cards:':'manual:qris:cards:')+order.id;
     const ids=new Set(this.store.authGet(key) || []);
     if(sourceCard?.kind==='photo' && sourceCard.id)ids.add(String(sourceCard.id));
