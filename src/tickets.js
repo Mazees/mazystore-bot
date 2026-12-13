@@ -12,6 +12,16 @@ const replyButton = ticket => row('Balas Tiket #'+ticket.id,'tk:reply:'+ticket.i
 const openState = ticket => ticket.status==='open';
 export const isPrivateTicketForum = chat => chat?.type==='supergroup' && chat.is_forum && !chat.username && !chat.active_usernames?.length;
 
+export async function verifyTicketForum(client,forumId) {
+  const [chat,member]=await Promise.all([
+    client.call('getChat',{chat_id:forumId}),
+    client.call('getChatMember',{chat_id:forumId,user_id:client.me.id}),
+  ]);
+  if(!isPrivateTicketForum(chat) || !(member.status==='creator' || member.status==='administrator' && member.can_manage_topics)) {
+    throw Object.assign(new Error('Gunakan supergrup privat dengan Topik aktif dan beri bot izin Kelola Topik.'),{code:'TICKET_SETUP'});
+  }
+}
+
 export class SupportTickets {
   constructor(api,transport,local,config,testimonials) {
     Object.assign(this,{api,transport,local,config,testimonials,forumId:config.ticketForumId});
@@ -113,13 +123,7 @@ export class SupportTickets {
 
   async createTopic(buyer,kind,order,key) {
     const client=this.transport.client;
-    const [chat,member]=await Promise.all([
-      client.call('getChat',{chat_id:this.forumId}),
-      client.call('getChatMember',{chat_id:this.forumId,user_id:client.me.id}),
-    ]);
-    if(!isPrivateTicketForum(chat) || !(member.status==='creator' || member.status==='administrator' && member.can_manage_topics)) {
-      throw new Error('Forum tiket harus privat dan bot harus punya izin kelola topik.');
-    }
+    await verifyTicketForum(client,this.forumId);
     const id=String((this.local.authGet('ticket:last-id') || 0)+1);
     this.local.authSet('ticket:last-id',Number(id));
     const ticket={id,buyer,orderId:order?.id || null,kind,status:'open',forumId:this.forumId,history:[]};

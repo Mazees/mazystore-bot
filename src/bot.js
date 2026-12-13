@@ -1,14 +1,23 @@
 import { AdminNavigation } from './admin/navigation.js';
 import { BuyerNavigation } from './buyer.js';
-import { SupportTickets } from './tickets.js';
+import { SupportTickets, verifyTicketForum } from './tickets.js';
 export { labels } from './buyer.js';
 export class StoreBot {
   constructor(api,transport,config,local,runtime=()=>({telegram:Boolean(transport.client)}),reportError=()=>{}) {
     this.api=api;this.transport=transport;this.config=config;this.local=local;
     this.admin=new AdminNavigation(api,transport,local,runtime,config,reportError);
-    this.support=config.ticketForumId ? new SupportTickets(api,transport,local,config,this.admin.testimonials) : null;
-    transport.support=this.support;
+    this.useTicketForum(config.ticketForumId || local.authGet('ticket:forum-id'));
     this.buyer=new BuyerNavigation(api,transport,config,local);
+  }
+  useTicketForum(ticketForumId) {
+    this.support=ticketForumId ? new SupportTickets(this.api,this.transport,this.local,{...this.config,ticketForumId},this.admin.testimonials) : null;
+    this.transport.support=this.support;
+  }
+  async activateTicketForum(forumId) {
+    if(this.support && this.support.forumId!==forumId)throw Object.assign(new Error('Forum lain sudah dipakai untuk tiket.'),{code:'TICKET_SETUP'});
+    await verifyTicketForum(this.transport.client,forumId);
+    this.local.authSet('ticket:forum-id',forumId);
+    if(!this.support)this.useTicketForum(forumId);
   }
   async menuChoice(record,index,message) {
     const m=record.menu;

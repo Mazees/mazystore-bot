@@ -93,7 +93,7 @@ export class BuyerNavigation {
       if(needsProof(c.order))return requestProof();
       if(c.order.status==='awaiting_payment')return showPayment(c.order);
       const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto'
-        ? await claimMessage(api, this.adminUsername, c.order, Boolean(support))
+        ? claimMessage(c.order, Boolean(support))
         : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
       return commands(content,[...(support?.orderOptions(c.order) || []),...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
     };
@@ -204,6 +204,7 @@ export class BuyerNavigation {
       if(command==='/klaim')return support.claim(c.buyer,orderId);
       if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId) : support.chooseOrder(c.buyer);
     }
+    if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');
     if(command==='/start')await this.transport.keyboard(message.jid);
     if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
     const option = message.menuOption;

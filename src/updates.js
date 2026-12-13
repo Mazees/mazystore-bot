@@ -10,6 +10,8 @@ export class TelegramUpdates {
     let callback=update.callback_query,message=callback?.message || update.message;
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+    const ticketSetup=!callback && /^(?:group|supergroup)$/.test(message?.chat?.type || '') && message.text?.trim().match(/^\/aktifkantiket(?:@([A-Za-z0-9_]+))?$/i);
+    if(ticketSetup && (!ticketSetup[1] || ticketSetup[1].toLowerCase()===this.client.me?.username?.toLowerCase()))return this.setupTicketForum(update);
     if(this.bot.support && String(message?.chat?.id)===this.bot.support.forumId){
       const key='telegram:ticket-forum:'+update.update_id;
       if(this.local.hasSeen(key))return;
@@ -55,6 +57,21 @@ export class TelegramUpdates {
       await this.transport.text(buyer,error.status && error.status<500 || error.message?.startsWith('Gambar terlalu besar')?error.message:'Permintaan belum dapat dipastikan. Periksa pesanan sebelum mengulang tindakan.',seen+':error');
     }
     this.local.markSeen(seen);
+  }
+  async setupTicketForum({update_id,message}) {
+    if(message.sender_chat || !message.from || message.from.is_bot || identity(message.from.id)!==this.config.adminId)return;
+    const key='telegram:ticket-setup:'+update_id;
+    if(this.local.hasSeen(key))return;
+    const forumId=String(message.chat.id);
+    let text='Forum tiket aktif. Buyer sekarang bisa membuka klaim dari Pesanan saya.';
+    try {await this.bot.activateTicketForum(forumId);}
+    catch(error){
+      text=error.code==='TICKET_SETUP' ? error.message : 'Forum belum bisa diperiksa. Pastikan bot sudah menjadi admin dengan izin Kelola Topik.';
+      this.report({code:error.code || 'TICKET_SETUP',status:error.status || 0});
+    }
+    this.local.markSeen(key);
+    await this.transport.send(forumId,{text,threadId:message.message_thread_id}).catch(error=>
+      this.report({code:'TICKET_SETUP_REPLY',status:error.status || 0}));
   }
   async welcomeMembers({update_id,message}) {
     const members=message.new_chat_members.filter(member=>!member.is_bot);

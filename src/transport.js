@@ -10,6 +10,7 @@ import { renderMessage, splitMessage } from './ui.js';
 import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 import { isPrivateTicketForum } from './tickets.js';
+import { claimMessage, isClaimMessage } from './contact.js';
 
 const deliveryTitle = 'MAZY STORE | BARANG';
 const deliveryHeader = renderMessage(deliveryTitle);
@@ -125,6 +126,10 @@ export class Transport {
   async orderNavigation(jid,text,orderId,audience,proofReason) {
     const admin=audience==='admin' || !audience && jid===this.config.adminId;
     const order=await this.api.order(orderId);
+    if(!admin && isClaimMessage(text)) {
+      text=order.status==='processing' && order.delivery_mode==='manual' ? claimMessage(order,Boolean(this.support)) :
+        renderMessage('MAZY STORE · PESANAN',['ID Pesanan: '+order.id+'\nStatus: '+orderStatus(order)]);
+    }
     if(!admin && needsProof(order)){
       const reason=proofReason ?? text.match(/Catatan admin: ([\s\S]*?)(?:\n\n────────────────────|$)/)?.[1];
       return this.requestProof(jid,order,{reason});
