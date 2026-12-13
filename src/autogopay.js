@@ -42,14 +42,21 @@ export class AutoGoPay {
   }
 }
 
- // The status endpoint is scoped to the stored transaction_id in its request.
- // Generate already verifies the amount. Any echoed fields must agree.
+function normaliseStatus(value) {
+  const status=typeof value==='string' ? value.trim().toLowerCase() : '';
+  if(status==='expired')return 'expire';
+  if(status==='cancelled' || status==='canceled')return 'cancel';
+  return status;
+}
+
+// The status endpoint is scoped to the stored transaction_id in its request.
+// Generate already verifies the amount. Any echoed fields must agree.
 export function verifiedStatus(response, payment) {
   const d=response?.transaction ?? response;
   if (!d || typeof d!=='object' || Array.isArray(d) || !payment?.transaction_id) return null;
-  const state=d.transaction_status ?? d.status;
+  const state=normaliseStatus(d.transaction_status ?? d.status);
   if (!['pending','settlement','expire','cancel'].includes(state)) return null;
-  if (d.transaction_status!==undefined && d.status!==undefined && d.transaction_status!==d.status) return null;
+  if (d.transaction_status!==undefined && d.status!==undefined && state!==normaliseStatus(d.status)) return null;
   for (const id of [d.transaction_id,d.id]) if(id!==undefined && id!==payment.transaction_id) return null;
   if(d.order_id!==undefined && d.order_id!==payment.provider_order_id) return null;
   if(d.amount!==undefined && d.amount!==payment.amount && d.amount!==String(payment.amount)) return null;

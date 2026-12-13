@@ -15,7 +15,6 @@ export class PaymentExpiry {
         SELECT id,buyer,payment_method,status,version,created_at FROM orders
         WHERE ${paymentDue} AND (created_at,id) > (?,?) AND buyer LIKE 'tg:%'
           AND (status='awaiting_payment' OR status='awaiting_proof' AND payment_method='manual')
-          AND NOT EXISTS (SELECT 1 FROM autogopay_payments p WHERE p.order_id=orders.id AND p.state='generating')
         ORDER BY created_at,id LIMIT 20`).bind(...this.cursor).all();
       for (let offset=0; offset<orders.length; offset+=4) {
         await Promise.all(orders.slice(offset,offset+4).map(order=>this.expire(order).catch(error=>{

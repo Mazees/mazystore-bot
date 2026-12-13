@@ -1,5 +1,5 @@
 import { inventoryRoute } from './store-inventory.js';
-import { paymentDue } from './payment-deadline.js';
+import { paymentDue, unpublishedAutoQr } from './payment-deadline.js';
 import { giveawayRoute } from './store-giveaway.js';
 
 class HttpError extends Error {
@@ -282,10 +282,11 @@ export async function storeRequest(db, pathName, method, body) {
         if (!text(data.reason)) fail(400, 'Alasan wajib diisi.');
       }
       const guard = cancelGift ? ' AND NOT EXISTS(SELECT 1 FROM deliveries WHERE order_id=orders.id AND started=1)' :
-        cancelAutoWithoutQr ? ' AND NOT EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=orders.id)' :
+        cancelAutoWithoutQr ? ` AND NOT EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=orders.id${expiry ? ' AND NOT ('+unpublishedAutoQr+')' : ''})` :
         data.action === 'approve' ? ' AND cancel_requested=0' : '';
       const result = await db.batch([
         sql(db, `UPDATE orders SET status=?,last_action_key=?,updated_at=CURRENT_TIMESTAMP,version=version+1${t.extra || ''} WHERE id=? AND version=? AND status=?${guard}${expiry ? ' AND '+paymentDue : ''}`, t.to, data.key, id, order.version, order.status),
+        ...(cancelAutoWithoutQr && expiry ? [sql(db,`UPDATE autogopay_payments SET state='cancel' WHERE order_id=? AND ${unpublishedAutoQr} AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=? AND status='cancelled')`,id,id,data.key)] : []),
         sql(db, 'INSERT INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)', data.key, id, data.action, data.actor, data.reason || '', id, data.key),
       ]);
       if (!result[0].meta.changes) {

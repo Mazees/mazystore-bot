@@ -118,7 +118,7 @@ Balasan memakai tampilan progres dan format Markdown Telegram yang sama dengan A
 
 ## Operasional dan backup
 
-Pembayaran berlaku 10 menit sejak pesanan dibuat. Kartu QRIS menampilkan batas waktu dalam WIB. Bot mengecek pesanan yang belum dibayar setiap 15 detik, melepas stok yang masih dipesan setelah pembatalan, dan memberi tahu pembeli. Untuk AutoGoPay, pembatalan menunggu konfirmasi provider. Pesanan manual yang bukti bayarnya sudah diajukan tetap menunggu verifikasi admin.
+Pembayaran berlaku 10 menit sejak pesanan dibuat. Kartu QRIS menampilkan batas waktu dalam WIB. Bot mengecek pesanan yang belum dibayar setiap 15 detik, melepas stok yang masih dipesan setelah pembatalan, dan memberi tahu pembeli. AutoGoPay yang QRIS-nya sudah tersimpan menunggu konfirmasi provider; pesanan yang masih gagal menyiapkan QRIS saat waktunya habis bisa dibatalkan otomatis. Tombol Cek Status Pembayaran memeriksa kembali pesanan AutoGoPay yang lewat batas bayar. Pesanan manual yang bukti bayarnya sudah diajukan tetap menunggu verifikasi admin.
 
 Pesan transaksi yang baru masuk antrean langsung memicu pengiriman; timer dua detik hanya sebagai pemeriksaan pemulihan. Pembacaan pelanggan digabung menjadi satu batch REST dan penyimpanan sesi memakai satu upsert agar navigasi tidak menunggu request D1 berulang. Pengakuan callback Telegram berjalan tanpa menahan tindakan menu.
 

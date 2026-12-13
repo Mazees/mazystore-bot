@@ -1,6 +1,6 @@
 import { AutoGoPay, verifiedStatus } from './autogopay.js';
 import { renderMessage } from './ui.js';
-import { expiryReason } from './payment-deadline.js';
+import { expiryReason, paymentDue } from './payment-deadline.js';
 import { orderDetails } from './admin/render.js';
 
 export class AutoPayment {
@@ -17,7 +17,7 @@ export class AutoPayment {
   payment(id){return this.sql('SELECT * FROM autogopay_payments WHERE order_id=?',id).first();}
   async generate(order){
     if(order.payment_method!=='autogopay' || order.status!=='awaiting_payment')throw Error('Order tidak menunggu AutoGoPay.');
-    const claim=await this.sql("INSERT OR IGNORE INTO autogopay_payments(order_id,amount,state) SELECT id,total,'generating' FROM orders WHERE id=? AND status='awaiting_payment' AND payment_method='autogopay'",order.id).run();
+    const claim=await this.sql(`INSERT OR IGNORE INTO autogopay_payments(order_id,amount,state) SELECT id,total,'generating' FROM orders WHERE id=? AND status='awaiting_payment' AND payment_method='autogopay' AND NOT (${paymentDue})`,order.id).run();
     if(claim.meta.changes){
       try{
         const p=await this.gateway.generate(order.total);
@@ -91,17 +91,23 @@ export class AutoPayment {
     if(order.payment_method!=='autogopay' || order.status!=='awaiting_payment')return this.api.order(order.id);
     const p=await this.payment(order.id);
     if(!p)return this.api.action(order.id,action);
+    const expired=action?.action==='expire_payment';
+    if(expired && p.state==='generating' && p.transaction_id===null && p.provider_order_id===null && p.qr_string===null) {
+      try { return await this.api.action(order.id,action); }
+      catch(error) { if(error.status!==409)throw error; return this.api.order(order.id); }
+    }
     if(p.state!=='pending')return this.api.order(order.id);
     const state=await this.reconcile(p,action);
-    if(state==='pending'){
+    if(state==='pending' || expired && state==='unavailable'){
       let response;
       try {
         response=await this.gateway.cancel(p.transaction_id);
       } catch(error) {
         this.report({event:'autogopay_cancel_failed',orderId:p.order_id,code:error.code || 'NETWORK',status:error.status || 0});
       }
-      if(verifiedStatus(response,p)==='cancel')await this.applyVerified(p,'cancel',action);
-      else await this.reconcile(p,action);
+      const terminal=verifiedStatus(response,p);
+      if(terminal && terminal!=='pending')await this.applyVerified(p,terminal,action);
+      else if(state==='pending' || response!==undefined)await this.reconcile(p,action);
     }
     return this.api.order(order.id);
   }

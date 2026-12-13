@@ -67,7 +67,12 @@ export class BuyerNavigation {
       return this.menus.create(message.jid,{buyer:c.buyer,route:'command',banner:false,orderId:order.id,edit:oldQr?undefined:message.menuCard,
         question:renderMessage('MAZY STORE · PEMBAYARAN',['ID Pesanan: '+order.id+'\nStatus: Batas waktu bayar habis',
           'QRIS lama sudah tidak berlaku. Kamu bisa tetap membuka katalog. Pesanan lama harus selesai diperiksa sebelum membuat pesanan baru. Jika dana sudah terpotong, hubungi admin.']),
-        options:[{label:'Katalog utama',command:'/menu'},{label:'Hubungi admin',command:'/chat'}]});
+        options:[...(order.payment_method==='autogopay' ? [{label:'Cek Status Pembayaran',buttonText:'Cek Status Pembayaran',command:'/sudahbayar'}] : []),{label:'Katalog utama',command:'/menu'},{label:'Hubungi admin',command:'/chat'}]});
+    };
+    const refreshExpiredPayment = async () => {
+      const oldOrder=c.order;
+      try { c.order=await this.transport.paymentExpiry.expire(oldOrder); }
+      catch(error) { if(error.status!==409)throw error; c.order=await api.order(oldOrder.id); }
     };
     const showPayment = async order => {
       const result=await this.transport.payment(c.buyer,order,`${event}:payment`,paymentMenu(order));
@@ -148,9 +153,7 @@ export class BuyerNavigation {
     const checkout = async state => {
       if(message.repeated)return quantity(state,'Tombol pembayaran ini sudah digunakan. Periksa jumlah sebelum melanjutkan.');
       if(expiredPayment(c.order)){
-        const oldOrder=c.order;
-        try { c.order=await this.transport.paymentExpiry.expire(oldOrder); }
-        catch(error) { if(error.status!==409)throw error; c.order=await api.order(oldOrder.id); }
+        await refreshExpiredPayment();
         if(c.order.status==='cancelled'){
           await this.transport.retirePaymentCards(message.jid,c.order);
           c.order=null;
@@ -252,10 +255,14 @@ export class BuyerNavigation {
     if (command === '/sudahbayar' || (command==='/done' && c.order?.payment_method==='autogopay')) {
       if(!c.order || c.order.payment_method!=='autogopay')return info('Tidak ada pesanan AutoGoPay aktif.');
       if(c.order.status!=='awaiting_payment')return active();
-      const result=await this.transport.autoPayment.check(c.order);
-      c.order=await api.order(c.order.id);
+      const expired=expiredPayment(c.order);
+      const result=expired ? await refreshExpiredPayment() : await this.transport.autoPayment.check(c.order);
+      if(!expired)c.order=await api.order(c.order.id);
       if(c.order.status!=='awaiting_payment'){
-        if(c.order.status==='cancelled')return info('QRIS sudah kedaluwarsa atau dibatalkan. Jika uang sudah terpotong, hubungi admin; jangan bayar ulang.');
+        if(c.order.status==='cancelled'){
+          await this.transport.retirePaymentCards(message.jid,c.order);
+          return info('Pesanan lama sudah dibatalkan. Kamu bisa membuat pesanan baru dari katalog. Jika uang sudah terpotong, hubungi admin sebelum membayar ulang.');
+        }
         if(c.order.status==='completed')return info('Pembayaran terverifikasi. Pesanan selesai.');
         return active();
       }
