@@ -6,8 +6,7 @@ import { identity, literal, mainKeyboard, telegramId, telegramProfile } from './
 const row = (text,callback_data) => [{text,callback_data}];
 const orderIdPattern = /^MZ-[A-Fa-f0-9]{16}$/;
 const commandPattern = /^\s*\/([a-z_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i;
-const replyMarkup = {inline_keyboard:[row('Balas','sc:reply')]};
-const reopenMarkup = {inline_keyboard:[row('Buka Sesi Chat Dengan Admin','sc:open'),...replyMarkup.inline_keyboard]};
+const reopenMarkup = {inline_keyboard:[row('Buka Sesi Chat Dengan Admin','sc:open')]};
 const endChatLabel = 'Akhiri Sesi Chat';
 const receiptInterval = 2500;
 export const chatSessionKeyboard = {is_persistent:true,resize_keyboard:true,keyboard:[[{text:endChatLabel,style:'danger'}]]};
@@ -191,7 +190,7 @@ export class SupportTickets {
 
   async sendBuyerChat(topic,text) {
     const {buyer,threadId}=topic;
-    const sent=await this.send(buyer,text,replyMarkup.inline_keyboard);
+    const sent=await this.send(buyer,text,reopenMarkup.inline_keyboard);
     this.local.authSet(this.key('reply',buyer+':'+sent.id),{buyer,threadId});
     return sent;
   }
@@ -246,7 +245,7 @@ export class SupportTickets {
     if(!order)return this.send(buyer,'Pesanan tidak ditemukan.');
     const topic=await this.prepareTopic(buyer,profile);
     this.enqueueForum(this.key('report',requestId),topic,`**Laporan Pesanan**\n\n${this.orderDetails(order)}`);
-    return this.sendBuyerChat(topic,`**Laporan ${order.id}**\n\nTekan **Balas** atau reply pesan ini untuk menjelaskan masalahnya.`);
+    return this.sendBuyerChat(topic,`**Laporan ${order.id}**\n\nBuka sesi chat untuk menjelaskan masalahnya.`);
   }
   orderDetails(order) {
     return `Pesanan ${order.id}\nProduk ${literal(order.product)}\nVarian ${literal(order.variant)}\nJumlah ${order.quantity}\nTotal ${money(order.total)}\nStatus ${orderStatus(order)}`;
@@ -256,7 +255,7 @@ export class SupportTickets {
     if(order?.status!=='processing' || order.delivery_mode!=='manual')return this.send(buyer,'Klaim tersedia untuk pesanan manual yang berstatus Diproses.');
     const topic=await this.prepareTopic(buyer,profile);
     this.cardForClaim(topic,order);
-    return this.sendBuyerChat(topic,`**Klaim ${order.id}**\n\nKlaim masuk ke antrean admin. Tekan **Balas** atau reply pesan ini untuk chat dengan admin.`);
+    return this.sendBuyerChat(topic,`**Klaim ${order.id}**\n\nKlaim masuk ke antrean admin. Buka sesi chat untuk mengirim pesan ke admin.`);
   }
   cardForClaim(topic,order) {
     const buttons=[row('Tandai Pesanan Selesai','sc:complete:'+order.id)];
@@ -267,26 +266,6 @@ export class SupportTickets {
       this.enqueueForum(claimKey+':'+topic.threadId,topic,`**Klaim Pesanan**\n\n${this.orderDetails(order)}`,buttons);
       this.local.authSet(claimKey,{buyer:topic.buyer,threadId:topic.threadId});
     });
-  }
-
-  async promptReply(callback,buyer,reference) {
-    const client=this.transport.client;
-    const messageId=callback.message.message_id;
-    const promptKey=this.key('prompt-for',buyer+':'+messageId);
-    const previous=this.local.authGet(promptKey);
-    const sent=await client.call('sendMessage',{
-      chat_id:telegramId(buyer),text:'Balas admin',
-      reply_parameters:{message_id:messageId,allow_sending_without_reply:true},
-      reply_markup:{force_reply:true,input_field_placeholder:'Balas admin'},
-    });
-    this.local.transaction(()=>{
-      this.local.authSet(promptKey,sent.message_id);
-      this.local.authSet(this.key('reply',buyer+':'+sent.message_id),{...reference,promptId:sent.message_id,messageId});
-    });
-    if(previous)await this.deletePrompt(buyer,previous);
-  }
-  async deletePrompt(buyer,id) {
-    await this.transport.client.call('deleteMessage',{chat_id:telegramId(buyer),message_id:id}).catch(()=>{});
   }
 
   albumKey(message) {
@@ -307,7 +286,7 @@ export class SupportTickets {
     let topic=incoming ? this.buyerTopic(originalTopic.buyer) || originalTopic : originalTopic;
     const to=incoming ? this.forumId : telegramId(topic.buyer);
     const client=this.transport.client;
-    const markup=incoming ? undefined : this.chatSession(topic.buyer) ? replyMarkup : reopenMarkup;
+    const markup=!incoming && !this.chatSession(topic.buyer) ? reopenMarkup : undefined;
     const copy = async () => {
       const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
       if(album)return client.call('copyMessages',{...options,message_ids:ids});
@@ -352,6 +331,10 @@ export class SupportTickets {
     }).catch(()=>{});
   }
 
+  sessionInvite(buyer) {
+    return this.send(buyer,'Buka sesi chat untuk mengirim pesan ke admin.',reopenMarkup.inline_keyboard);
+  }
+
   async handleBuyer(update,buyer,normalizedText) {
     const session=this.chatSession(buyer);
     const callback=update.callback_query;
@@ -362,22 +345,20 @@ export class SupportTickets {
         await this.endChat(buyer);
         return action==='catalog' ? 'catalog' : true;
       }
-      if(session && !(prefix==='sc' && ['reply','open'].includes(action))){
-        await this.sessionNotice(buyer,session);
+      const open=prefix==='sc' && action==='open';
+      if(session && !open){
+        if(prefix!=='sc' || action!=='reply')await this.sessionNotice(buyer,session);
         return true;
       }
-      if(prefix!=='sc' && prefix!=='tk')return false;
-      const profile=telegramProfile(callback.from);
-      const sourceId=callback.message.message_id;
-      if(prefix==='sc' && action==='reply'){
-        const reference=this.local.authGet(this.key('reply',buyer+':'+sourceId));
-        if(reference?.buyer===buyer)await this.promptReply(callback,buyer,reference);
-      } else if(action==='orders' && /^\d{1,5}$/.test(target))await this.chooseOrder(buyer,Number(target));
-      else if(action==='report' && target!=='general')await this.startReport(buyer,target,profile,update.update_id);
-      else if(action==='open' || prefix==='tk'){
-        const legacy=['reply','view'].includes(action) ? this.local.authGet('ticket:record:'+target) : null;
-        if(!['reply','view'].includes(action) || legacy?.buyer===buyer)await this.openChat(buyer,profile);
+      if(prefix==='tk' || prefix==='sc' && action==='reply'){
+        await this.sessionInvite(buyer);
+        return true;
       }
+      if(prefix!=='sc')return false;
+      const profile=telegramProfile(callback.from);
+      if(open)await this.openChat(buyer,profile);
+      else if(action==='orders' && /^\d{1,5}$/.test(target))await this.chooseOrder(buyer,Number(target));
+      else if(action==='report' && target!=='general')await this.startReport(buyer,target,profile,update.update_id);
       return true;
     }
     const message=update.message;
@@ -399,18 +380,16 @@ export class SupportTickets {
     }
     if(command || proofReply)return false;
     const reference=quoted && this.local.authGet(this.key('reply',buyer+':'+quoted));
-    const oldRef=quoted && !reference && this.local.authGet(`ticket:reply:${buyer}:${quoted}`);
-    const oldTicket=oldRef?.id && this.local.authGet('ticket:record:'+oldRef.id);
-    const legacyReply=oldTicket?.buyer===buyer && oldTicket.forumId===this.forumId || oldRef?.action==='report';
-    const album=this.albumKey(message);
-    if(!session && reference?.buyer!==buyer && !legacyReply && !(album && this.local.outboxStatus(album)))return false;
+    if(!session){
+      if(reference?.buyer!==buyer && !(quoted && this.local.authGet(`ticket:reply:${buyer}:${quoted}`)))return false;
+      await this.sessionInvite(buyer);
+      return true;
+    }
     if(!message.message_id || !hasContent(message))return false;
-    if(oldRef?.action==='report' && oldRef.orderId && !await this.ownedOrder(buyer,oldRef.orderId))return false;
     const profile=telegramProfile(message.from);
     const current=this.buyerTopic(buyer);
     const topic=current || await this.prepareTopic(buyer,profile);
     this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null,false,session?.id);
-    if(reference?.promptId)await this.deletePrompt(buyer,reference.promptId);
     const latestName=profileTopicName(profile);
     if(current && latestName && latestName!==current.name){
       // Relay first. A failed rename can be retried on the next message.
