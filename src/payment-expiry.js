@@ -1,5 +1,10 @@
-import { expiryReason, paymentDue } from './payment-deadline.js';
+import { expiryReason, scheduledExpiryReason, expiryNoticeFresh, paymentDue } from './payment-deadline.js';
 import { renderMessage } from './ui.js';
+
+const eligibleNotice = `a.action='expire_payment' AND a.reason=? AND o.status='cancelled' AND o.buyer LIKE 'tg:%'
+  AND ${expiryNoticeFresh}
+  AND NOT EXISTS(SELECT 1 FROM orders newer WHERE newer.buyer=o.buyer AND (newer.created_at,newer.rowid)>(o.created_at,o.rowid))
+  AND NOT EXISTS(SELECT 1 FROM order_actions p WHERE p.order_id=o.id AND p.action='late_settlement')`;
 
 export class PaymentExpiry {
   constructor(api, autoPayment, transport, report) {
@@ -18,19 +23,25 @@ export class PaymentExpiry {
           AND (status='awaiting_payment' OR status='awaiting_proof' AND payment_method='manual')
         ORDER BY created_at,id LIMIT 20`).bind(...this.cursor).all();
       for (let offset=0; offset<orders.length; offset+=4) {
-        await Promise.all(orders.slice(offset,offset+4).map(order=>this.expire(order).catch(error=>{
+        await Promise.all(orders.slice(offset,offset+4).map(order=>this.expire(order,{scheduled:true}).catch(error=>{
           if (error.status!==409) this.report({code:error.code || 'PAYMENT_EXPIRY',status:error.status || 0,orderId:order.id});
         })));
+        await this.queueNotices();
       }
       const last = orders.at(-1);
       this.cursor = orders.length === 20 ? [last.created_at,last.id] : ['',''];
-      await this.queueNotices();
+      if(!orders.length)await this.queueNotices();
     } finally { this.running = false; }
   }
 
-  async expire(order) {
-    const action = {action:'expire_payment',actor:'admin',key:'payment-expired:'+order.id,reason:expiryReason,expectedVersion:order.version};
+  async expire(order,{scheduled=false} = {}) {
+    const action = {action:'expire_payment',actor:'admin',key:'payment-expired:'+order.id,reason:scheduled?scheduledExpiryReason:expiryReason,expectedVersion:order.version};
     return order.payment_method==='autogopay' ? this.autoPayment.expire(order,action) : this.api.action(order.id,action);
+  }
+
+  async shouldSendNotice(orderId,buyer) {
+    return Boolean(await this.api.db.prepare(`SELECT 1 FROM order_actions a JOIN orders o ON o.id=a.order_id
+      WHERE ${eligibleNotice} AND o.id=? AND o.buyer=? LIMIT 1`).bind(scheduledExpiryReason,orderId,buyer).first());
   }
 
   async reconcileExpired() {
@@ -53,10 +64,9 @@ export class PaymentExpiry {
   async queueNotices() {
     const {results:orders} = await this.api.db.prepare(`
       SELECT o.id,o.buyer FROM order_actions a JOIN orders o ON o.id=a.order_id
-      WHERE a.action='expire_payment' AND o.status='cancelled' AND o.buyer LIKE 'tg:%'
+      WHERE ${eligibleNotice}
         AND NOT EXISTS (SELECT 1 FROM order_actions n WHERE n.action_key='payment-expiry-notice:'||o.id)
-        AND NOT EXISTS (SELECT 1 FROM order_actions p WHERE p.order_id=o.id AND p.action='late_settlement')
-      ORDER BY a.created_at,a.action_key LIMIT 30`).all();
+      ORDER BY a.created_at,a.action_key LIMIT 30`).bind(scheduledExpiryReason).all();
     for (const order of orders) {
       const key = 'payment-expiry-notice:'+order.id;
       const message = renderMessage('MAZY STORE · PEMBAYARAN',[

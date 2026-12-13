@@ -125,6 +125,7 @@ export class BuyerNavigation {
         picture ? Buffer.from(picture,'base64') : undefined);
     };
     const quantity = async (state, notice = '', custom = false) => {
+      if(expiredPayment(c.order))this.local.authSet('payment-expiry-checkout:'+c.buyer,c.order.id);
       const catalog = await api.catalog(), v = catalog.variants.find(row => row.id === state.variantId && !row.archived);
       if (!v || available(v)<1) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
       const limit = Math.min(this.config.maxQuantity,available(v));
@@ -153,6 +154,7 @@ export class BuyerNavigation {
     const checkout = async state => {
       if(message.repeated)return quantity(state,'Tombol pembayaran ini sudah digunakan. Periksa jumlah sebelum melanjutkan.');
       if(expiredPayment(c.order)){
+        this.local.authSet('payment-expiry-checkout:'+c.buyer,c.order.id);
         await refreshExpiredPayment();
         if(c.order.status==='cancelled'){
           await this.transport.retirePaymentCards(message.jid,c.order);

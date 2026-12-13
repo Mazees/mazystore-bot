@@ -223,6 +223,13 @@ export class Transport {
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {
+          if(job.payload.kind==='order_notice' && job.id.startsWith('payment-expiry-notice:')){
+            const {orderId,buyer}=job.payload.context;
+            if(this.store.authGet('payment-expiry-checkout:'+buyer)===orderId || !await this.paymentExpiry?.shouldSendNotice(orderId,buyer)){
+              this.store.setStatus(job.id,'retired');
+              continue;
+            }
+          }
           if(['ticket_message','ticket_close'].includes(job.payload.kind) && job.payload.threadId){
             if(job.jid!==this.support?.forumId || !isPrivateTicketForum(await this.client.call('getChat',{chat_id:job.jid}))) {
               this.store.setStatus(job.id,'uncertain');

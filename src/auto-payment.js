@@ -63,7 +63,8 @@ export class AutoPayment {
     const key='autogopay:'+p.transaction_id+':'+state;
     const expired=state==='expire' || (state==='cancel' && action?.action==='expire_payment');
     const auditAction=state==='settlement'?'approve':expired?'expire_payment':'cancel';
-    const reason=expired ? expiryReason : state==='cancel' && action?.reason ? action.reason : 'AutoGoPay verified';
+    const expiryAuditReason=action?.action==='expire_payment' ? action.reason || expiryReason : expiryReason;
+    const reason=expired ? expiryAuditReason : state==='cancel' && action?.reason ? action.reason : 'AutoGoPay verified';
     const result=await this.db.batch([
       this.sql("UPDATE orders SET status=?,version=version+1,last_action_key=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='awaiting_payment' AND payment_method='autogopay' AND total=? AND EXISTS(SELECT 1 FROM autogopay_payments WHERE order_id=? AND state='pending' AND transaction_id=?)",next,key,p.order_id,p.amount,p.order_id,p.transaction_id),
       this.sql("UPDATE autogopay_payments SET state=? WHERE order_id=? AND state='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",state,p.order_id,p.order_id,key),
