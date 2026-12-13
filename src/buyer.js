@@ -36,7 +36,6 @@ export class BuyerNavigation {
     }
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
-    if(['/start','/menu','/done','/sudahbayar','/batal'].includes(command) || message.menuOption && message.menuOption.type!=='help')support?.setActive(c.buyer,false);
     const context = { buyer: c.buyer, orderId: c.order?.id || null, role: 'buyer', kind: 'relay', purpose: 'transaction' };
     const notice = value => say(value, this.config.adminId, context);
     const save = async state => { c.session = { ...state, mode:'buyer', ...(c.session.profile ? {profile:c.session.profile} : {}), ...(c.session.admin ? { admin:c.session.admin } : {}), buyerUiVersion: 5 }; await api.session(c.buyer, c.session); };
@@ -202,7 +201,6 @@ export class BuyerNavigation {
     if(support){
       const orderId=message.boundOrderId || c.order?.id;
       if(['/tiket','/chat'].includes(command))return help();
-      if(command==='/akhirichat')return support.endChat(c.buyer);
       if(command==='/klaim')return support.claim(c.buyer,orderId,c.session.profile);
       if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId,c.session.profile,event) : support.chooseOrder(c.buyer);
     }
@@ -233,7 +231,6 @@ export class BuyerNavigation {
     }
     if (command === '/pesanan') return active();
     if (command === '/chat' || command === '/tiket') return help();
-    if (command === '/akhirichat') return info('Komunikasi sekarang langsung ke Telegram admin. Ketik /chat untuk link kontak, atau /menu untuk katalog.');
     if (command === '/batal') {
       if (!c.order) return info('Tidak ada pesanan aktif.');
       if (c.order.giveaway_id) return info('Hubungi admin jika kamu perlu membatalkan Giveaway.');

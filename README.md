@@ -58,7 +58,7 @@ Buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot iz
 
 Setiap buyer memakai satu topik dengan nama tampilan Telegram. Bot memakai **@username** atau ID Telegram sebagai cadangan. Saat buyer mengirim pesan bantuan, bot memperbarui judul topik jika nama tampilannya berubah. Ikon topik mengikuti tampilan bawaan Telegram. Topik dibuat saat buyer memilih **Hubungi Admin**, **Laporkan Masalah**, atau **Klaim Pesanan**. Bot memakai salah satu topik lama buyer jika tersedia. Pesan lama tetap berada di topik asalnya.
 
-Buyer bisa melanjutkan chat di bot. Untuk membalas pesan tertentu, gunakan Reply Telegram atau tombol **Balas**. Bot menghapus pesan sementara dari tombol **Balas** setelah jawaban masuk antrean. Gunakan `/akhirichat` atau buka katalog untuk menjeda chat. Teks dan media dikirim melalui fitur salin pesan Telegram.
+Buyer mengirim pesan lewat tombol **Balas** atau Reply Telegram pada kartu bantuan dan pesan dari admin. Bot menyalin teks dan media ke topik buyer lalu menghapus pesan sementara dari tombol **Balas**. Buyer bisa langsung membuka katalog atau menjalankan perintah bot kapan saja.
 
 Admin membalas dengan mengetik langsung di topik buyer menggunakan akun yang disetel sebagai `ADMIN_TELEGRAM_ID`. Awali pesan atau caption album dengan `/catatan` untuk catatan internal. Di daftar command grup, `/hubungi` membuka chat Telegram langsung ke buyer dan `/pesanan` menampilkan riwayat pesanannya. Kartu pintasan di topik menyediakan tombol **Hubungi Buyer** dan **Lihat Pesanan**. Buka ulang detail pesanan di admin untuk menambahkan kartu pintasan ke topik lama.
 

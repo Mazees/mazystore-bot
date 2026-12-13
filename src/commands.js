@@ -5,7 +5,6 @@ export const buyerCommands = [
   {command:'menu',description:'Lihat katalog produk'},
   {command:'pesanan',description:'Lihat pesanan aktif'},
   {command:'chat',description:'Hubungi admin'},
-  {command:'akhirichat',description:'Jeda chat dengan admin'},
   {command:'done',description:'Lanjutkan pengiriman bukti pembayaran'},
   {command:'sudahbayar',description:'Periksa pembayaran AutoGoPay'},
   {command:'batal',description:'Batalkan pesanan sebelum pembayaran disetujui'},
