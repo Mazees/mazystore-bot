@@ -104,7 +104,7 @@ Tombol **Klaim Hadiah** membuat pesanan Rp0 tanpa QRIS. Stok varian otomatis bar
 
 ## Bot AI admin
 
-Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan AI → Pasang token bot AI**. Kirim token bot kedua, Base URL HTTPS (misalnya https://api.openai.com/v1), nama model, dan API key, masing-masing pada baris tersendiri. Konfigurasi disimpan terenkripsi di SQLite. Buka **Buka Bot AI** lalu kirim /start. Hanya ID admin yang bisa menggunakan bot tersebut.
+Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan AI**. Isi token bot kedua, Base URL HTTPS (misalnya https://api.openai.com/v1), nama model, dan API key melalui tombol masing-masing. Untuk mengganti API key, pilih **Ubah API Key** dan kirim nilai barunya. Konfigurasi disimpan terenkripsi di SQLite. Bot tetap memakai pengaturan aktif sampai konfigurasi baru lolos pemeriksaan. Buka **Buka Bot AI** lalu kirim /start. Hanya ID admin yang bisa menggunakan bot tersebut.
 
 Ketik permintaan seperti “Cek pesanan yang menunggu verifikasi”. Pembayaran, refund, penghapusan, broadcast, dan tindakan sensitif lain membutuhkan tombol Konfirmasi. Menu command bot AI menampilkan /start, /reset, /batal, dan /stokdata. Command toko tetap tersedia di bot utama.
 

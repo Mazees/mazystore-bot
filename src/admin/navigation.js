@@ -8,12 +8,13 @@ import { orderActions, orderMenuActions, actionLabels, requiresReason, executeOr
 import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
+import { aiSettingsFields } from '../admin-ai.js';
 
 const UI_VERSION = 10;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','promotionId','giveawayId','deletion','back'];
+const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
@@ -21,7 +22,7 @@ const formScreens = new Set(['input','add','addCategory','renameCategory','broad
 const giveawayStates = {available:'Siap diklaim',claimed:'Sudah diklaim',expired:'Kedaluwarsa',revoked:'Dicabut'};
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','promotionId','giveawayId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -70,11 +71,24 @@ export class AdminNavigation {
     try {
       if (ctx.state?.screen === 'aiSetup' && !message.menuOption && !text.startsWith('/')) {
         if (!message.telegramMessageId || !this.ai) return ctx.send(message.jid,'Kirim pengaturan dari chat pribadi bot utama.',null);
-        // Credentials are never written to D1, logged, or sent back as a reply.
-        await this.transport.client.call('deleteMessage',{chat_id:message.jid.slice(3),message_id:message.telegramMessageId}).catch(()=>{});
-        try { await this.ai.configure(text); }
-        catch(error) { return this.show(ctx,ctx.state,error.status ? 'Telegram tidak menerima pengaturan. Periksa token bot kedua.' : error.message); }
-        return this.show(ctx,{screen:'aiSettings',back:{screen:'home'}},'Pengaturan bot AI tersimpan.');
+        await this.transport.client.call('deleteMessage',{chat_id:telegramId(message.jid),message_id:message.telegramMessageId}).catch(()=>{});
+        const {aiField}=ctx.state;
+        const settingsView={screen:'aiSettings',back:{screen:'home'}};
+        if(!Object.hasOwn(aiSettingsFields,aiField))return this.show(ctx,settingsView,'Pilih pengaturan yang ingin diubah.');
+        if(message.image || message.hasDocument)return this.show(ctx,ctx.state,'Kirim nilainya sebagai teks satu baris.');
+        let result;
+        try { result=await this.ai.configureField(aiField,text); }
+        catch(error) {
+          const detail=error.code==='AI_SETTINGS' ? error.message : 'Pengaturan belum bisa disimpan. Coba lagi.';
+          return this.show(ctx,ctx.state,detail);
+        }
+        const notices={
+          active:'Pengaturan tersimpan dan sudah aktif.',
+          unchanged:'Pengaturan ini sudah aktif.',
+          incomplete:'Nilai tersimpan. Isi pengaturan yang masih kosong untuk mengaktifkan AI.',
+          probeFailed:'Konfigurasi belum aktif karena Responses API gagal menjawab. Cek Base URL, model, atau API key.',
+        };
+        return this.show(ctx,settingsView,notices[result]);
       }
       if (message.menuOption) {
         if (message.menuToken !== ctx.state?.token) ctx.state = message.menuView || { screen: 'home' };
@@ -316,13 +330,21 @@ export class AdminNavigation {
       choices([{type:'toggleAutoGoPay',enabled:!enabled,label:enabled?'Nonaktifkan AutoGoPay':'Aktifkan AutoGoPay'}]);
     } else if (s.screen === 'aiSettings' && this.ai) {
       path += ' › Pengaturan AI';
-      const settings = this.ai.settings();
-      body = this.ai.summary();
-      if (settings?.username) body += '\nhttps://t.me/'+settings.username;
-      choices([{type:'go',screen:'aiSetup',label:settings?'Ganti pengaturan bot AI':'Pasang token bot AI'}]);
+      const settings=this.ai.settings();
+      const draft=this.ai.settingsDraft();
+      const values=draft || settings || {};
+      body=this.ai.summary();
+      if(settings?.username)body+='\nhttps://t.me/'+settings.username;
+      choices(Object.entries(aiSettingsFields).map(([aiField,{label}])=>{
+        const title=(values[aiField]?'Ubah ':'Isi ')+label;
+        return {type:'go',screen:'aiSetup',aiField,label:title,buttonText:title};
+      }));
+      if(draft && settings)choices([{type:'discardAiDraft',label:'Buang perubahan tertunda',buttonText:'Buang Perubahan Tertunda'}]);
     } else if (s.screen === 'aiSetup' && this.ai) {
-      path += ' › Pengaturan AI';
-      body = 'Kirim 4 baris dalam satu pesan:\nToken bot Telegram kedua\nBase URL HTTPS (contoh: https://host/v1)\nNama model\nAPI key';
+      if(!Object.hasOwn(aiSettingsFields,s.aiField))return this.show(ctx,{screen:'aiSettings',back:{screen:'home'}});
+      const {label,prompt}=aiSettingsFields[s.aiField];
+      path+=' › Pengaturan AI › '+label;
+      body=prompt;
     } else if (s.screen === 'socialLinks') {
       path += ' › Grup & Sosmed';
       const links = this.socialLinks.list();
@@ -515,6 +537,10 @@ export class AdminNavigation {
         gift.state==='revoked' ? 'Link Giveaway sudah dicabut.' : 'Link sudah diklaim atau kedaluwarsa.');
     }
     const s = ctx.state;
+    if(option.type==='discardAiDraft' && this.ai){
+      this.ai.discardSettingsDraft();
+      return this.show(ctx,{screen:'aiSettings',back:{screen:'home'}},'Perubahan tertunda dibuang.');
+    }
     if(option.type==='toggleAutoGoPay'){
       try{await this.transport.autoPayment.setEnabled(option.enabled===true);}catch(error){return this.show(ctx,{screen:'paymentSettings',back:{screen:'home'}},error.message);}
       return this.show(ctx,{screen:'paymentSettings',back:{screen:'home'}},'Pengaturan tersimpan.');
