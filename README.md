@@ -56,7 +56,7 @@ Order otomatis mengalokasikan stok saat checkout, mengirim satu unit per pesan, 
 
 Buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot izin **Kelola Topik** sebagai admin. Salin link undangan grup dari profil grup, lalu tempel di **Admin → Chat & Klaim → Atur Forum Bantuan**. Jika Telegram meminta konfirmasi, tekan **Pilih Grup Bantuan** dan pilih grup tersebut. Pengaturan forum yang sudah aktif dan variabel `TICKET_FORUM_ID` tetap bisa dipakai.
 
-Setiap buyer memakai satu topik **Chat - @username**, dengan ID Telegram sebagai cadangan. Topik dibuat saat buyer memilih **Hubungi Admin**, **Laporkan Masalah**, atau **Klaim Pesanan**. Bot memakai salah satu topik lama buyer jika tersedia. Pesan lama tetap berada di topik asalnya.
+Setiap buyer memakai satu topik dengan nama tampilan Telegram. Bot memakai **@username** atau ID Telegram sebagai cadangan. Ikon topik mengikuti tampilan bawaan Telegram. Topik dibuat saat buyer memilih **Hubungi Admin**, **Laporkan Masalah**, atau **Klaim Pesanan**. Bot memakai salah satu topik lama buyer jika tersedia. Pesan lama tetap berada di topik asalnya.
 
 Buyer bisa melanjutkan chat di bot. Untuk membalas pesan tertentu, gunakan Reply Telegram atau tombol **Balas**. Bot menghapus pesan sementara dari tombol **Balas** setelah jawaban masuk antrean. Gunakan `/akhirichat` atau buka katalog untuk menjeda chat. Teks dan media dikirim melalui fitur salin pesan Telegram.
 

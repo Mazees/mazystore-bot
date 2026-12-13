@@ -1,7 +1,7 @@
 import { executeOrderAction, notifyOrderAction, orderActions } from './admin/actions.js';
 import { money, orderStatus } from './admin/render.js';
 import { needsProof } from './proof.js';
-import { identity, literal, telegramId } from './telegram.js';
+import { identity, literal, telegramId, telegramProfile } from './telegram.js';
 
 const row = (text,callback_data) => [{text,callback_data}];
 const orderIdPattern = /^MZ-[A-Fa-f0-9]{16}$/;
@@ -40,7 +40,7 @@ export class SupportTickets {
   async openAdminTopic(buyer) {
     if(!this.buyerTopic(buyer)){
       const {session}=await this.api.customer(buyer);
-      await this.prepareTopic(buyer,session?.profile?.username);
+      await this.prepareTopic(buyer,session?.profile);
     }
     return this.topicUrl(buyer);
   }
@@ -100,27 +100,40 @@ export class SupportTickets {
     const owner=this.legacyThreads.get(threadId);
     if(owner && !this.buyerTopic(owner))return this.prepareTopic(owner);
   }
-  prepareTopic(buyer,username) {
+  prepareTopic(buyer,profile) {
     if(this.opening.has(buyer))return this.opening.get(buyer);
-    const task=this.ensureTopic(buyer,username).finally(()=>this.opening.delete(buyer));
+    const task=this.ensureTopic(buyer,profile).finally(()=>this.opening.delete(buyer));
     this.opening.set(buyer,task);
     return task;
   }
-  async ensureTopic(buyer,username) {
+  async ensureTopic(buyer,profile) {
     const current=this.buyerTopic(buyer);
-    if(current)return current;
+    const username=/^[A-Za-z0-9_]{1,32}$/.test(profile?.username || '') ? '@'+profile.username : '';
+    const displayName=profile?.name?.replace(/\s+/gu,' ').trim();
+    const account=displayName || username;
+    const name=[...(account || 'ID '+telegramId(buyer))].slice(0,128).join('');
+    if(current && (!account || current.name===name))return current;
     const client=this.transport.client;
+    if(current){
+      try {
+        await verifyTicketForum(client,this.forumId);
+        await this.renameTopic(current.threadId,name);
+      } catch {
+        // A title update can be retried without interrupting the conversation.
+        return current;
+      }
+      const topic={...current,name};
+      this.saveTopic(topic);
+      return topic;
+    }
     await verifyTicketForum(client,this.forumId);
     const legacy=this.legacyTopic(buyer);
-    const account=/^[A-Za-z0-9_]{1,32}$/.test(username || '') ? '@'+username : 'ID '+telegramId(buyer);
-    const name='Chat - '+account;
     let threadId=legacy?.threadId;
     if(threadId){
       try {
         if(legacy.status==='closed')await client.call('reopenForumTopic',{chat_id:this.forumId,message_thread_id:threadId})
           .catch(error=>{if(!error.topicNotModified)throw error;});
-        await client.call('editForumTopic',{chat_id:this.forumId,message_thread_id:threadId,name})
-          .catch(error=>{if(!error.topicNotModified)throw error;});
+        await this.renameTopic(threadId,name);
       } catch(error) {
         if(!error.topicMissing)throw error;
         threadId=null;
@@ -130,14 +143,20 @@ export class SupportTickets {
       const topic=await client.call('createForumTopic',{chat_id:this.forumId,name});
       threadId=topic.message_thread_id;
     }
-    const topic={buyer,threadId};
+    const topic={buyer,threadId,name};
     this.saveTopic(topic);
-    this.enqueueForum(this.key('intro',buyer),topic,`**Chat Buyer**\n\n${literal(account)} · ID ${telegramId(buyer)}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
+    const identityLine=[displayName && literal(name),username && literal(username),'ID '+telegramId(buyer)].filter(Boolean).join(' · ');
+    this.enqueueForum(this.key('intro',buyer),topic,`**Chat Buyer**\n\n${identityLine}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
     return topic;
   }
 
-  async openChat(buyer,username) {
-    await this.prepareTopic(buyer,username);
+  async renameTopic(threadId,name) {
+    await this.transport.client.call('editForumTopic',{chat_id:this.forumId,message_thread_id:threadId,name})
+      .catch(error=>{if(!error.topicNotModified)throw error;});
+  }
+
+  async openChat(buyer,profile) {
+    await this.prepareTopic(buyer,profile);
     this.setActive(buyer,true);
     return this.send(buyer,'**Chat dengan admin**\n\nKirim pesan langsung di sini. Balasan admin akan masuk ke chat ini. Ketik /akhirichat untuk kembali ke menu bot.');
   }
@@ -153,10 +172,10 @@ export class SupportTickets {
     buttons.push(row('Hubungi Admin','sc:open'));
     return this.send(buyer,'**Laporkan Masalah**\n\n'+(items.length?'Pilih pesanan yang ingin dilaporkan.':'Belum ada pesanan.'),buttons);
   }
-  async startReport(buyer,target,username,requestId) {
+  async startReport(buyer,target,profile,requestId) {
     const order=await this.ownedOrder(buyer,target);
     if(!order)return this.send(buyer,'Pesanan tidak ditemukan.');
-    const topic=await this.prepareTopic(buyer,username);
+    const topic=await this.prepareTopic(buyer,profile);
     this.enqueueForum(this.key('report',requestId),topic,`**Laporan Pesanan**\n\n${this.orderDetails(order)}`);
     this.setActive(buyer,true);
     return this.send(buyer,`**Laporan ${order.id}**\n\nCeritakan masalahnya di chat ini.`);
@@ -164,10 +183,10 @@ export class SupportTickets {
   orderDetails(order) {
     return `Pesanan ${order.id}\nProduk ${literal(order.product)}\nVarian ${literal(order.variant)}\nJumlah ${order.quantity}\nTotal ${money(order.total)}\nStatus ${orderStatus(order)}`;
   }
-  async claim(buyer,id,username) {
+  async claim(buyer,id,profile) {
     const order=await this.ownedOrder(buyer,id);
     if(order?.status!=='processing' || order.delivery_mode!=='manual')return this.send(buyer,'Klaim tersedia untuk pesanan manual yang berstatus Diproses.');
-    const topic=await this.prepareTopic(buyer,username);
+    const topic=await this.prepareTopic(buyer,profile);
     this.cardForClaim(topic,order);
     this.setActive(buyer,true);
     return this.send(buyer,`**Klaim ${order.id}**\n\nKlaim masuk ke antrean admin. Kamu bisa lanjut chat dan menerima balasan di sini.`);
@@ -258,16 +277,16 @@ export class SupportTickets {
     if(callback) {
       if(!/^(sc|tk):/.test(callback.data || ''))return false;
       const [prefix,action,target]=callback.data.split(':');
-      const username=callback.from.username;
+      const profile=telegramProfile(callback.from);
       const sourceId=callback.message.message_id;
       if(prefix==='sc' && action==='reply'){
         const reference=this.local.authGet(this.key('reply',buyer+':'+sourceId));
         if(reference?.buyer===buyer)await this.promptReply(callback,buyer,reference);
       } else if(action==='orders' && /^\d{1,5}$/.test(target))await this.chooseOrder(buyer,Number(target));
-      else if(action==='report' && target!=='general')await this.startReport(buyer,target,username,update.update_id);
+      else if(action==='report' && target!=='general')await this.startReport(buyer,target,profile,update.update_id);
       else if(action==='open' || prefix==='tk'){
         const legacy=['reply','view'].includes(action) ? this.local.authGet('ticket:record:'+target) : null;
-        if(!['reply','view'].includes(action) || legacy?.buyer===buyer)await this.openChat(buyer,username);
+        if(!['reply','view'].includes(action) || legacy?.buyer===buyer)await this.openChat(buyer,profile);
       }
       return true;
     }
@@ -285,7 +304,7 @@ export class SupportTickets {
     if(!reference && !legacyReply && (message.photo?.length || message.document) && needsProof((await this.api.customer(buyer)).order))return false;
     if(!message.message_id || !hasContent(message))return false;
     if(oldRef?.action==='report' && oldRef.orderId && !await this.ownedOrder(buyer,oldRef.orderId))return false;
-    const topic=await this.prepareTopic(buyer,message.from?.username);
+    const topic=this.buyerTopic(buyer) || await this.prepareTopic(buyer,telegramProfile(message.from));
     this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null);
     if(reference?.promptId)await this.deletePrompt(buyer,reference.promptId);
     return true;

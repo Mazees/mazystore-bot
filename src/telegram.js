@@ -1,6 +1,11 @@
 import { collectImage } from './media.js';
 
 export const identity = id => 'tg:' + String(id);
+export const telegramProfile = user => ({
+  id:String(user.id),
+  name:[user.first_name,user.last_name].filter(Boolean).join(' '),
+  username:user.username || '',
+});
 export const telegramId = value => {
   if (!/^tg:[1-9]\d*$/.test(String(value))) throw new Error('Tujuan Telegram tidak valid.');
   return String(value).slice(3);

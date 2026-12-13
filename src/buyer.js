@@ -43,7 +43,7 @@ export class BuyerNavigation {
     const action = (name, extra = {}) => api.action(c.order.id, { action: name, key: `${event}:${name}`, actor: c.buyer, ...extra });
     const info = (value, title = 'MAZY STORE · INFO') => commands(renderMessage(title, [value]), [{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'},{label:'Hubungi admin',command:'/chat'}]);
     const requestProof = (notice='') => this.transport.requestProof(message.jid,c.order,{notice,sourceCard:message.menuCard});
-    const help = () => support ? support.openChat(c.buyer,message.profile?.username) : commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
+    const help = () => support ? support.openChat(c.buyer,c.session.profile) : commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
     const commands=async(question,entries,orderId=null)=>{
       const retired=c.order?.payment_method==='autogopay' && ['processing','completed','cancelled','refunded','refund_pending'].includes(c.order.status) && (orderId===c.order.id || message.boundOrderId===c.order.id || command==='/sudahbayar' || command==='/batal');
       const oldPhoto=retired && message.boundOrderId===c.order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
@@ -203,8 +203,8 @@ export class BuyerNavigation {
       const orderId=message.boundOrderId || c.order?.id;
       if(['/tiket','/chat'].includes(command))return help();
       if(command==='/akhirichat')return support.endChat(c.buyer);
-      if(command==='/klaim')return support.claim(c.buyer,orderId,message.profile?.username);
-      if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId,message.profile?.username,event) : support.chooseOrder(c.buyer);
+      if(command==='/klaim')return support.claim(c.buyer,orderId,c.session.profile);
+      if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId,c.session.profile,event) : support.chooseOrder(c.buyer);
     }
     if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');
     if(command==='/start')await this.transport.keyboard(message.jid);
