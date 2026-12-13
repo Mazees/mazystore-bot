@@ -1,4 +1,4 @@
-import { ReActAgent } from 'react-agent-js';
+import { ReActAgent, createResponsesProvider } from 'react-agent-js';
 import { telegramAiProgress, telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { groupAiTools } from './group-ai-tools.js';
 
@@ -17,18 +17,6 @@ function textToolCall(text, tools) {
   if (!params) return {id:'public-text-call',name:invocation[1],args:{}};
   const query = params.match(dsmlQuery)?.[1];
   if (query) return {id:'public-text-call',name:invocation[1],args:{query}};
-}
-
-function answerFromOutput(output) {
-  return output.filter(item => item.type === 'message' && item.role === 'assistant')
-    .flatMap(item => item.content || [])
-    .map(part => part.type === 'output_text' ? part.text : part.type === 'refusal' ? part.refusal : '')
-    .join('').trim();
-}
-
-function parseArguments(value) {
-  try { return JSON.parse(value); }
-  catch { return null; }
 }
 
 function limitText(text, limit) {
@@ -63,8 +51,8 @@ function contextPrompt(question, history) {
 }
 
 export class GroupAi {
-  constructor({client, local, api, socialLinks, testimonials, settings, dailyLimit, report = () => {}, request = fetch}) {
-    Object.assign(this, {client, local, api, socialLinks, testimonials, settings, dailyLimit, report, request});
+  constructor({client, local, api, socialLinks, testimonials, settings, dailyLimit, report = () => {}, provider = createResponsesProvider}) {
+    Object.assign(this, {client, local, api, socialLinks, testimonials, settings, dailyLimit, report, provider});
     this.controller = new AbortController();
     this.nextRequestAt = 0;
     this.replies = new Map();
@@ -123,7 +111,7 @@ export class GroupAi {
     }
     const bubble = await send(telegramAiProgress());
     const edit = text => this.telegram('editMessageText',{chat_id,message_id:bubble.message_id,text});
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(20000)]);
+    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(90000)]);
     const history = this.history(message,reply,botReply);
     let answer;
     try {
@@ -132,15 +120,17 @@ export class GroupAi {
         progress:label=>edit(telegramAiProgress(label)).catch(() => {}),
       }) : [];
       const orderLink = 'https://t.me/'+this.client.me.username+'?start=order';
+      const provider = this.provider({baseURL:settings.baseURL,apiKey:settings.apiKey,model:settings.model});
       const agent = new ReActAgent({
         instructions:instructions+' Jika pengguna ingin membeli atau bertanya cara order, ajak lanjut secara singkat lewat [Order di bot Mazy Store]('+orderLink+').',
         tools, maxSteps:tools.length ? 2 : 1,
-        provider:step => this.agentResponse(settings,step),
+        provider:step => this.agentResponse(provider,step),
       });
       answer = await agent.run(contextPrompt(question,history),{signal});
     } catch (error) {
       if (this.controller.signal.aborted) return;
-      this.report({code:'GROUP_AI_RESPONSE',status:error.cause?.status || 0});
+      const httpStatus = error.cause?.message?.match(/^Responses API returned HTTP (\d{3})\.$/)?.[1];
+      this.report({code:'GROUP_AI_RESPONSE',reason:error.code || 'UNKNOWN',status:error.cause?.status || Number(httpStatus || 0)});
     }
     if (this.controller.signal.aborted) return;
     const [first,...rest] = telegramMarkdown(answer || 'AI belum bisa menyelesaikan permintaan. Coba lagi.');
@@ -168,62 +158,43 @@ export class GroupAi {
     }
   }
 
-  async agentResponse(settings, {state,prompt,results = [],instructions,tools,signal}) {
-    const firstStep = prompt !== undefined;
-    const input = firstStep ? [{role:'user',content:prompt}] : [...state.input];
-    if (!firstStep) {
-      for (const result of results) {
-        const output = JSON.stringify(result.ok ? result.value : {error:result.error});
-        input.push(state.textTool
-          ? {role:'user',content:'Data publik dari aplikasi: '+output}
-          : {type:'function_call_output',call_id:result.callId,output});
+  async agentResponse(provider, step) {
+    step.signal.throwIfAborted();
+    const budget = this.budget();
+    if (!budget) throw new Error('Kuota AI grup habis.');
+    const firstStep = step.prompt !== undefined;
+    let request = step;
+    if (!firstStep || !step.tools.length) {
+      const instructions = step.instructions + ' Gunakan data yang sudah tersedia dan jawab langsung dengan teks. Jangan panggil tool lagi.';
+      request = {...step,instructions};
+      if (step.state?.textTool) {
+        const data = step.results.map(result => result.ok ? result.value : {error:result.error});
+        request = {...request,state:step.state.input,prompt:'Data publik dari aplikasi: '+JSON.stringify(data),results:[],tools:[]};
       }
     }
-    const enabledTools = firstStep ? tools : [];
-    const output = await this.respond(settings,input,instructions,enabledTools,signal);
-    const text = answerFromOutput(output);
-    if (enabledTools.length) {
-      const call = output.find(item=>item.type==='function_call' && item.call_id && enabledTools.some(tool=>tool.name===item.name));
+    this.local.authSet(budgetKey,budget);
+    this.nextRequestAt = Date.now() + 5000;
+    const response = await provider(request);
+    if (response.status !== 'completed') return response;
+    const text = response.messages.map(message=>message.text).join('\n').trim();
+    if (firstStep && step.tools.length) {
+      const call = response.calls.find(item=>item.id && step.tools.some(tool=>tool.name===item.name));
       if (call) {
-        const items = output.filter(item => item.type !== 'function_call' || item === call);
-        return {status:'completed',messages:[],calls:[{id:call.call_id,name:call.name,args:parseArguments(call.arguments)}],
-          state:{input:[...input,...items]}};
+        // A valid continuation includes an output for every function call retained in history.
+        const state = response.state.filter(item=>item.type!=='function_call' || item.call_id===call.id);
+        return {...response,state,calls:[call],messages:[]};
       }
-      const recovered = textToolCall(text,enabledTools);
-      if (recovered) return {status:'completed',messages:[],calls:[recovered],state:{input,textTool:true}};
+      const recovered = textToolCall(text,step.tools);
+      if (recovered) return {
+        status:'completed',messages:[],calls:[recovered],
+        state:{input:[{role:'user',content:step.prompt}],textTool:true},
+      };
     }
     if (dsmlMarker.test(text)) {
       this.report({code:'GROUP_AI_TEXT_TOOL_CALL',status:0});
       return {status:'incomplete'};
     }
-    return {status:'completed',state:null,calls:[],messages:text ? [{text,phase:'final_answer'}] : []};
-  }
-
-  async respond(settings, input, instructions, tools, signal) {
-    signal.throwIfAborted();
-    const budget = this.budget();
-    if (!budget) throw new Error('Kuota AI grup habis.');
-    const endpoint = new URL(settings.baseURL);
-    endpoint.pathname = endpoint.pathname.replace(/\/+$/, '') + '/responses';
-    this.local.authSet(budgetKey, budget);
-    this.nextRequestAt = Date.now() + 5000;
-    const response = await this.request(endpoint, {
-      method:'POST',
-      headers:{Authorization:'Bearer ' + settings.apiKey,'Content-Type':'application/json'},
-      body:JSON.stringify({
-        model:settings.model,input,max_output_tokens:400,store:false,include:['reasoning.encrypted_content'],
-        tools:tools.map(({name,description,inputSchema})=>({type:'function',name,description,parameters:inputSchema,strict:false})),
-        instructions:instructions+(tools.length ? '' : ' Jawab langsung dengan teks untuk pengguna. Jangan menulis sintaks tool.'),
-      }),
-      signal,
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw Object.assign(new Error('Provider AI grup menolak permintaan.'), {status:response.status});
-    }
-    const body = await response.json();
-    if (!Array.isArray(body.output)) throw new Error('Respons AI grup tidak valid.');
-    return body.output;
+    return {...response,calls:[],messages:text ? [{text,phase:'final_answer'}] : []};
   }
 
   async stop() {
