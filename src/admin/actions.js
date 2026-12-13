@@ -20,13 +20,16 @@ export function orderActions(order) {
   choices.push({ id: 'contact', label: 'Hubungi buyer' });
   return choices;
 }
-export function orderMenuActions(order,support) {
+export async function orderMenuActions(order,support) {
   const options=orderActions(order);
   const contact=options.find(option=>option.id==='contact');
-  if(contact){
-    const url=support?.topicUrl(order.buyer);
-    contact.buttonText=url?'Buka Topik Buyer':'Hubungi Buyer';
-    if(url)contact.url=url;
+  if(!contact)return options;
+  const url=await support?.checkedTopicUrl(order.buyer);
+  contact.buttonText='Hubungi Buyer';
+  if(url){
+    contact.label='Perbarui Topik';
+    contact.buttonOnly=true;
+    options.splice(options.indexOf(contact),0,{id:'contactTopic',label:'Buka Topik Buyer',buttonOnly:true,url});
   }
   return options;
 }

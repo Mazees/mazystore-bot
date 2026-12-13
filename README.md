@@ -62,7 +62,7 @@ Buyer bisa melanjutkan chat di bot. Untuk membalas pesan tertentu, gunakan Reply
 
 Admin membalas dengan mengetik langsung di topik buyer menggunakan akun yang disetel sebagai `ADMIN_TELEGRAM_ID`. Awali pesan atau caption album dengan `/catatan` untuk catatan internal. Di daftar command grup, `/hubungi` membuka chat Telegram langsung ke buyer dan `/pesanan` menampilkan riwayat pesanannya.
 
-Dari detail pesanan, **Hubungi Buyer** membuat topik jika buyer belum punya topik. Tombol berubah menjadi **Buka Topik Buyer** dan mengarah ke topik di grup. Jika topik sudah ada, kartu pesanan baru langsung menampilkan tautan topiknya.
+Dari detail pesanan, **Hubungi Buyer** membuat topik jika buyer belum punya topik. Tombol berubah menjadi **Buka Topik Buyer** dan mengarah ke topik di grup. Jika topik sudah ada, kartu pesanan baru langsung menampilkan tautan topiknya. Gunakan **Perbarui Topik** jika topik sudah dihapus setelah kartu dikirim. Bot akan membuat topik pengganti.
 
 Klaim manual membuat kartu untuk pesanan tersebut dengan tombol **Tandai Pesanan Selesai** dan, untuk pesanan yang memenuhi syarat, **Tawarkan Refund**. Refund mengikuti persetujuan buyer. Topik tetap bisa dipakai setelah pesanan selesai.
 

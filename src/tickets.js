@@ -33,16 +33,24 @@ export class SupportTickets {
 
   key(type,id) { return `support:${this.forumId}:${type}:${id}`; }
   buyerTopic(buyer) { return this.local.authGet(this.key('buyer',buyer)); }
-  topicUrl(buyer) {
+  topicUrl(topic) {
+    return `https://t.me/c/${this.forumId.slice(4)}/${topic.threadId}`;
+  }
+  async checkedTopicUrl(buyer) {
     const topic=this.buyerTopic(buyer);
-    return topic && `https://t.me/c/${this.forumId.slice(4)}/${topic.threadId}`;
+    if(!topic?.name)return null;
+    try {
+      // Telegram has no Bot API read endpoint for a topic. Reapplying its name checks the ID without posting.
+      await this.renameTopic(topic.threadId,topic.name,4000);
+      return this.topicUrl(topic);
+    } catch {
+      return null;
+    }
   }
   async openAdminTopic(buyer) {
-    if(!this.buyerTopic(buyer)){
-      const {session}=await this.api.customer(buyer);
-      await this.prepareTopic(buyer,session?.profile);
-    }
-    return this.topicUrl(buyer);
+    const current=this.buyerTopic(buyer);
+    const profile=current?.name ? undefined : (await this.api.customer(buyer)).session?.profile;
+    return this.topicUrl(await this.prepareTopic(buyer,profile));
   }
   setActive(buyer,active) { this.local.authSet(this.key('active',buyer),active || null); }
   send(jid,text,buttons=[],threadId) {
@@ -72,6 +80,8 @@ export class SupportTickets {
 
   saveTopic(topic) {
     this.local.transaction(()=>{
+      const previous=this.buyerTopic(topic.buyer);
+      if(previous && previous.threadId!==topic.threadId)this.local.authSet(this.key('topic',previous.threadId),null);
       this.local.authSet(this.key('buyer',topic.buyer),topic);
       this.local.authSet(this.key('topic',topic.threadId),topic.buyer);
     });
@@ -111,24 +121,21 @@ export class SupportTickets {
     const username=/^[A-Za-z0-9_]{1,32}$/.test(profile?.username || '') ? '@'+profile.username : '';
     const displayName=profile?.name?.replace(/\s+/gu,' ').trim();
     const account=displayName || username;
-    const name=[...(account || 'ID '+telegramId(buyer))].slice(0,128).join('');
-    if(current && (!account || current.name===name))return current;
+    const name=[...(account || current?.name || 'ID '+telegramId(buyer))].slice(0,128).join('');
     const client=this.transport.client;
+    await verifyTicketForum(client,this.forumId);
     if(current){
       try {
-        await verifyTicketForum(client,this.forumId);
         await this.renameTopic(current.threadId,name);
-      } catch {
-        // A title update can be retried without interrupting the conversation.
-        return current;
+        const topic={...current,name};
+        if(current.name!==name)this.saveTopic(topic);
+        return topic;
+      } catch(error) {
+        if(!error.topicMissing)throw error;
       }
-      const topic={...current,name};
-      this.saveTopic(topic);
-      return topic;
     }
-    await verifyTicketForum(client,this.forumId);
     const legacy=this.legacyTopic(buyer);
-    let threadId=legacy?.threadId;
+    let threadId=!current ? legacy?.threadId : undefined;
     if(threadId){
       try {
         if(legacy.status==='closed')await client.call('reopenForumTopic',{chat_id:this.forumId,message_thread_id:threadId})
@@ -145,13 +152,19 @@ export class SupportTickets {
     }
     const topic={buyer,threadId,name};
     this.saveTopic(topic);
-    const identityLine=[displayName && literal(name),username && literal(username),'ID '+telegramId(buyer)].filter(Boolean).join(' · ');
-    this.enqueueForum(this.key('intro',buyer),topic,`**Chat Buyer**\n\n${identityLine}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
+    const identityLine=[name!=='ID '+telegramId(buyer) && literal(name),username && username!==name && literal(username),'ID '+telegramId(buyer)].filter(Boolean).join(' · ');
+    this.enqueueForum(this.key('intro',buyer+':'+threadId),topic,`**Chat Buyer**\n\n${identityLine}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
+    if(current){
+      const customer=await this.api.customer(buyer).catch(()=>null);
+      const order=customer?.order;
+      if(order?.buyer===buyer && order.status==='processing' && order.delivery_mode==='manual' &&
+        this.local.authGet(this.key('claim',order.id))?.threadId===current.threadId)this.cardForClaim(topic,order);
+    }
     return topic;
   }
 
-  async renameTopic(threadId,name) {
-    await this.transport.client.call('editForumTopic',{chat_id:this.forumId,message_thread_id:threadId,name})
+  async renameTopic(threadId,name,timeout) {
+    await this.transport.client.call('editForumTopic',{chat_id:this.forumId,message_thread_id:threadId,name},timeout)
       .catch(error=>{if(!error.topicNotModified)throw error;});
   }
 
@@ -196,8 +209,8 @@ export class SupportTickets {
     if(orderActions(order).some(action=>action.id==='refund'))buttons.push(row('Tawarkan Refund','sc:refund:'+order.id));
     const claimKey=this.key('claim',order.id);
     this.local.transaction(()=>{
-      if(this.local.authGet(claimKey))return;
-      this.enqueueForum(claimKey,topic,`**Klaim Pesanan**\n\n${this.orderDetails(order)}`,buttons);
+      if(this.local.authGet(claimKey)?.threadId===topic.threadId)return;
+      this.enqueueForum(claimKey+':'+topic.threadId,topic,`**Klaim Pesanan**\n\n${this.orderDetails(order)}`,buttons);
       this.local.authSet(claimKey,{buyer:topic.buyer,threadId:topic.threadId});
     });
   }
@@ -233,18 +246,26 @@ export class SupportTickets {
     if(!internal)this.local.enqueue(this.key('copy',updateId),jid,payload);
   }
   async deliver(job) {
-    const {topic,from,sourceChat,ids,replyTo,album}=job.payload;
+    const {topic:originalTopic,from,sourceChat,ids,replyTo,album}=job.payload;
     const incoming=from==='buyer';
+    let topic=incoming ? this.buyerTopic(originalTopic.buyer) || originalTopic : originalTopic;
     const to=incoming ? this.forumId : telegramId(topic.buyer);
     const client=this.transport.client;
-    const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
-    const reply=replyTo ? {message_id:replyTo,allow_sending_without_reply:true} : undefined;
     const markup=incoming ? undefined : replyMarkup;
+    const copy = async () => {
+      const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
+      if(album)return client.call('copyMessages',{...options,message_ids:ids});
+      const reply=replyTo && topic.threadId===originalTopic.threadId ? {message_id:replyTo,allow_sending_without_reply:true} : undefined;
+      return [await client.call('copyMessage',{...options,message_id:ids[0],reply_parameters:reply,reply_markup:markup})];
+    };
     let copies;
-    if(album) {
-      copies=await client.call('copyMessages',{...options,message_ids:ids});
-    } else {
-      copies=[await client.call('copyMessage',{...options,message_id:ids[0],reply_parameters:reply,reply_markup:markup})];
+    try { copies=await copy(); }
+    catch(error) {
+      if(!incoming || !error.topicMissing)throw error;
+      const replacement=await this.prepareTopic(topic.buyer);
+      if(replacement.threadId===topic.threadId)throw error;
+      topic=replacement;
+      copies=await copy();
     }
     if(copies.length!==ids.length) {
       const error=Object.assign(new Error('Telegram tidak bisa menyalin seluruh pesan.'),{status:400});

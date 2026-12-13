@@ -189,9 +189,13 @@ export class AdminNavigation {
     const keyboard=message.cardKeyboard;
     if(keyboard?.some(row=>row.some(item=>item.callback_data===message.buttonReply))){
       try {
+        const refreshed=keyboard.map(row=>row
+          .filter(item=>item.text!=='Buka Topik Buyer' || !item.url)
+          .flatMap(item=>item.callback_data===message.buttonReply ? [button,{text:'Perbarui Topik',callback_data:message.buttonReply}] : [item])
+        ).filter(row=>row.length);
         return await this.transport.client.call('editMessageReplyMarkup',{
           chat_id:telegramId(message.jid),message_id:Number(message.cardId),
-          reply_markup:{inline_keyboard:keyboard.map(row=>row.map(item=>item.callback_data===message.buttonReply ? button : item))},
+          reply_markup:{inline_keyboard:refreshed},
         });
       } catch(error) {
         if(error.notModified)return;
@@ -391,7 +395,7 @@ export class AdminNavigation {
       const order = await this.api.order(s.orderId);
       s.version = order.version;
       path += ' › Pesanan › Detail';
-      body = `${orderDetails(order)}${order.status === 'review' ? '\nPeriksa uang masuk sebelum menyetujui.\n' : ''}\n${choices(orderMenuActions(order,this.transport.support).map(a => ({ ...a, type: 'orderAction' })))}`;
+      body = `${orderDetails(order)}${order.status === 'review' ? '\nPeriksa uang masuk sebelum menyetujui.\n' : ''}\n${choices((await orderMenuActions(order,this.transport.support)).map(a => ({ ...a, type: 'orderAction' })))}`;
       if (order.delivery_mode === 'auto') choices([{type:'orderStock',label:'Lihat barang yang dialokasikan'}]);
 
     } else if (s.screen === 'stockList') {

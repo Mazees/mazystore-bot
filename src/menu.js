@@ -43,7 +43,7 @@ export class InteractiveMenu {
     });
     for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>itemButton(option,index,option.buttonText || '['+number+']')));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
-    for(let i=0;i<actions.length;i+=2)keyboard.push(actions.slice(i,i+2).map(({option,index})=>({text:option.label,style:style(option),callback_data:'m:'+token+':'+index})));
+    for(let i=0;i<actions.length;i+=2)keyboard.push(actions.slice(i,i+2).map(({option,index})=>itemButton(option,index,option.label)));
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));
     if(menu.layout==='quantity') {
       keyboard.length=0;
