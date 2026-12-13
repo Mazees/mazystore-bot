@@ -69,7 +69,8 @@ export class AutoPayment {
       this.sql("UPDATE autogopay_payments SET state=? WHERE order_id=? AND state='pending' AND EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",state,p.order_id,p.order_id,key),
       this.sql("INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason) SELECT ?,? ,?,'admin',? WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,p.order_id,auditAction,reason,p.order_id,key)
     ]);
-    if(!result[0].meta.changes || state!=='settlement')return;
+    if(!result[0].meta.changes)return this.applyAfterExpiry(p,state);
+    if(state!=='settlement')return;
     const order=await this.api.order(p.order_id);
     if(order.delivery_mode==='auto')this.api.onDelivery?.();
     const context={buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'};
@@ -81,6 +82,26 @@ export class AutoPayment {
       await this.transport.text(order.buyer,message,key+':buyer',{...context,audience:'buyer'});
     }
   }
+  async applyAfterExpiry(p,state){
+    const pendingExpired=`FROM autogopay_payments p JOIN orders o ON o.id=p.order_id
+      WHERE p.order_id=? AND p.transaction_id=? AND p.state='pending' AND o.total=p.amount
+        AND o.status='cancelled' AND o.last_action_key='payment-expired:'||o.id`;
+    await this.db.batch([
+      ...(state==='settlement' ? [this.sql(`INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor,reason)
+        SELECT ?,p.order_id,'late_settlement','bot','Pembayaran terverifikasi setelah pesanan ditutup.' ${pendingExpired}`,
+      'autogopay:late:'+p.transaction_id,p.order_id,p.transaction_id)] : []),
+      this.sql(`UPDATE autogopay_payments SET state=? WHERE order_id=? AND EXISTS(SELECT 1 ${pendingExpired})`,state,p.order_id,p.order_id,p.transaction_id),
+    ]);
+  }
+  async expire(order,action){
+    const p=await this.payment(order.id);
+    if(p?.state==='pending'){
+      const state=await this.reconcile(p,action);
+      if(state!=='pending' && state!=='unavailable')return this.api.order(order.id);
+    }
+    try { return await this.api.action(order.id,action); }
+    catch(error) { if(error.status!==409)throw error; return this.api.order(order.id); }
+  }
   cancel(order,action){
     if (this.cancellations.has(order.id)) return this.cancellations.get(order.id);
     const task=this.cancelPending(order,action).finally(()=>this.cancellations.delete(order.id));
@@ -91,12 +112,12 @@ export class AutoPayment {
     if(order.payment_method!=='autogopay' || order.status!=='awaiting_payment')return this.api.order(order.id);
     const p=await this.payment(order.id);
     if(!p)return this.api.action(order.id,action);
-    const expired=action?.action==='expire_payment';
-    if(expired && p.state==='generating' && p.transaction_id===null && p.provider_order_id===null && p.qr_string===null) {
-      try { return await this.api.action(order.id,action); }
-      catch(error) { if(error.status!==409)throw error; return this.api.order(order.id); }
-    }
     if(p.state!=='pending')return this.api.order(order.id);
+    await this.reconcileCancellation(p,action);
+    return this.api.order(order.id);
+  }
+  async reconcileCancellation(p,action){
+    const expired=action?.action==='expire_payment';
     const state=await this.reconcile(p,action);
     if(state==='pending' || expired && state==='unavailable'){
       let response;
@@ -109,6 +130,5 @@ export class AutoPayment {
       if(terminal && terminal!=='pending')await this.applyVerified(p,terminal,action);
       else if(state==='pending' || response!==undefined)await this.reconcile(p,action);
     }
-    return this.api.order(order.id);
   }
 }

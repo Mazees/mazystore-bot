@@ -21,6 +21,7 @@ const status={telegram:false,database:false,stopping:false};
 const expiry=new PaymentExpiry(api,autoPayment,transport,details=>logger.warn(details,'Kedaluwarsa pembayaran belum diproses'));
 transport.paymentExpiry=expiry;
 const runExpiry=()=>status.stopping || !status.telegram ? Promise.resolve() : expiry.tick().catch(error=>logger.warn({code:error.code,status:error.status},'Pengecekan batas pembayaran gagal'));
+const reconcileExpired=()=>status.stopping || !status.telegram ? Promise.resolve() : expiry.reconcileExpired().catch(error=>logger.warn({code:error.code,status:error.status},'Rekonsiliasi pembayaran kedaluwarsa gagal'));
 const bot=new StoreBot(api,transport,config,local,()=>({...status}),details=>logger.warn(details,'Permintaan admin gagal'));
 const adminAi=new AdminAi({admin:bot.admin,transport,config,report:details=>logger.warn(details,'Bot AI Admin gagal menangani permintaan')});
 bot.admin.ai=adminAi;
@@ -37,7 +38,7 @@ async function probe(){try{await api.health();status.database=true;}catch{status
 const flush=()=>status.stopping?Promise.resolve():transport.drain().then(()=>delivery.requested?runDelivery():undefined).catch(()=>logger.warn('Antrean belum dapat diproses.'));
 let flushScheduled=false;
 local.onEnqueue=()=>{if(flushScheduled || status.stopping)return;flushScheduled=true;setImmediate(()=>{flushScheduled=false;void flush();});};
-const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runExpiry();},15000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
+const timers=[setInterval(()=>{void flush();},100),setInterval(()=>{void runExpiry();},15000),setInterval(()=>{void reconcileExpired();},30000),setInterval(()=>{void runDelivery();},60000),setInterval(()=>{void probe();},300000),setInterval(()=>local.cleanup(),60000)];
 let polling=false,closing=false;
 async function poll() {
   polling=true;
@@ -61,7 +62,7 @@ async function shutdown(code=0) {
   for(const timer of timers)clearInterval(timer);
   server.close();
   await Promise.all([adminAi.stop(),groupAi.stop()]);
-  while(polling||transport.draining||delivery.running||expiry.running)await new Promise(resolve=>setTimeout(resolve,50));
+  while(polling||transport.draining||delivery.running||expiry.running||expiry.reconciling)await new Promise(resolve=>setTimeout(resolve,50));
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());

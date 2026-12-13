@@ -66,7 +66,7 @@ export class BuyerNavigation {
       await this.transport.retirePaymentCards(message.jid,order,oldQr);
       return this.menus.create(message.jid,{buyer:c.buyer,route:'command',banner:false,orderId:order.id,edit:oldQr?undefined:message.menuCard,
         question:renderMessage('MAZY STORE · PEMBAYARAN',['ID Pesanan: '+order.id+'\nStatus: Batas waktu bayar habis',
-          'QRIS lama sudah tidak berlaku. Kamu bisa tetap membuka katalog. Pesanan lama harus selesai diperiksa sebelum membuat pesanan baru. Jika dana sudah terpotong, hubungi admin.']),
+          'QRIS lama sudah tidak berlaku. Bot akan menutup pesanan ini otomatis. Jika dana sudah terpotong, hubungi admin.']),
         options:[...(order.payment_method==='autogopay' ? [{label:'Cek Status Pembayaran',buttonText:'Cek Status Pembayaran',command:'/sudahbayar'}] : []),{label:'Katalog utama',command:'/menu'},{label:'Hubungi admin',command:'/chat'}]});
     };
     const refreshExpiredPayment = async () => {
