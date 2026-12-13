@@ -201,7 +201,7 @@ export class BuyerNavigation {
     if(support){
       const orderId=message.boundOrderId || c.order?.id;
       if(['/tiket','/chat','/akhirichat'].includes(command))return support.list(c.buyer);
-      if(command==='/klaim')return support.claim(c.buyer,orderId);
+      if(command==='/klaim')return support.claim(c.buyer,orderId,message.profile?.username);
       if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId) : support.chooseOrder(c.buyer);
     }
     if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');

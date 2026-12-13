@@ -8,6 +8,7 @@ import { orderActions, actionLabels, requiresReason, executeOrderAction, notifyO
 import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
+import { ticketForumFromLink } from '../tickets.js';
 
 const UI_VERSION = 10;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
@@ -17,7 +18,7 @@ const locationKeys = ['screen','filter','categoryId','variantId','stockId','batc
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient','ticketForumInput']);
 const giveawayStates = {available:'Siap diklaim',claimed:'Sudah diklaim',expired:'Kedaluwarsa',revoked:'Dicabut'};
 const menuView = state => {
   if (!state) return { screen: 'home' };
@@ -134,6 +135,15 @@ export class AdminNavigation {
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
+      if (ctx.state.screen === 'ticketForumInput') {
+        const forumId=ticketForumFromLink(text);
+        if(!forumId)return await this.show(ctx,ctx.state,'Salin tautan dari salah satu pesan di grup admin. Tautannya berbentuk https://t.me/c/…');
+        try { await this.activateTicketForum(forumId); }
+        catch(error) {
+          return await this.show(ctx,ctx.state,error.code==='TICKET_SETUP' ? error.message : 'Forum belum bisa diperiksa. Pastikan link benar dan bot sudah menjadi admin dengan izin Kelola Topik.');
+        }
+        return await this.show(ctx,{screen:'ticketSettings',back:{screen:'home'}},'Forum tiket aktif. Buyer bisa membuka klaim dari Pesanan saya.');
+      }
       if (ctx.state.screen === 'giveawayRecipient') {
         if (!/^[1-9]\d{0,19}$/.test(text)) return await this.show(ctx,ctx.state,'Masukkan ID Telegram berupa angka. Penerima bisa ketik /id di bot ini.');
         return await this.createGiveaway(ctx,'tg:'+text,event);
@@ -238,8 +248,11 @@ export class AdminNavigation {
       if (this.ai) choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
     } else if (s.screen === 'ticketSettings') {
       path += ' › Tiket & Klaim';
-      body=this.transport.support ? 'Forum tiket disetel: '+this.transport.support.forumId :
-        'Forum tiket belum disetel. Di supergrup privat yang Topiknya aktif, jadikan bot admin dengan izin Kelola Topik, lalu ketik /aktifkantiket dari akun admin.';
+      body=this.transport.support ? 'Forum tiket disetel: '+this.transport.support.forumId : 'Forum tiket belum disetel.';
+      choices([{type:'go',screen:'ticketForumInput',label:'Atur Link Forum',buttonText:'Atur Link Forum'}]);
+    } else if (s.screen === 'ticketForumInput') {
+      path += ' › Tiket & Klaim › Atur Link Forum';
+      body='Di grup admin privat, tekan lama salah satu pesan lalu pilih Salin Tautan. Tempel link itu di sini.\n\nContoh: `https://t.me/c/1234567890/15`\n\nPastikan Topik aktif dan bot adalah admin dengan izin Kelola Topik.';
     } else if (s.screen === 'giveaways') {
       path += ' › Giveaway';
       body = 'Satu link memberi satu unit gratis dan berlaku 24 jam.';

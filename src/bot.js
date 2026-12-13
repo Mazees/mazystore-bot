@@ -6,6 +6,7 @@ export class StoreBot {
   constructor(api,transport,config,local,runtime=()=>({telegram:Boolean(transport.client)}),reportError=()=>{}) {
     this.api=api;this.transport=transport;this.config=config;this.local=local;
     this.admin=new AdminNavigation(api,transport,local,runtime,config,reportError);
+    this.admin.activateTicketForum=forumId=>this.activateTicketForum(forumId);
     this.useTicketForum(config.ticketForumId || local.authGet('ticket:forum-id'));
     this.buyer=new BuyerNavigation(api,transport,config,local);
   }

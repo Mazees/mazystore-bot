@@ -12,6 +12,12 @@ const replyButton = ticket => row('Balas Tiket #'+ticket.id,'tk:reply:'+ticket.i
 const openState = ticket => ticket.status==='open';
 export const isPrivateTicketForum = chat => chat?.type==='supergroup' && chat.is_forum && !chat.username && !chat.active_usernames?.length;
 
+export function ticketForumFromLink(value) {
+  if(/^-100[1-9]\d*$/.test(value))return value;
+  const match=value.match(/^(?:https:\/\/)?t\.me\/c\/([1-9]\d*)\/[1-9]\d*(?:\/[1-9]\d*)?\/?(?:\?[^\s#]*)?$/i);
+  return match ? '-100'+match[1] : null;
+}
+
 export async function verifyTicketForum(client,forumId) {
   const [chat,member]=await Promise.all([
     client.call('getChat',{chat_id:forumId}),
@@ -102,33 +108,34 @@ export class SupportTickets {
     return this.prompt(buyer,{action:'report',orderId:order?.id});
   }
 
-  async claim(buyer,orderId) {
+  async claim(buyer,orderId,username) {
     const existing=this.existing(buyer,'claim',orderId);
     if(existing)return this.view(buyer,existing);
     const order=await this.ownedOrder(buyer,orderId);
     if(order?.status!=='processing' || order.delivery_mode!=='manual')return this.send(buyer,'Klaim tersedia untuk pesanan manual yang sudah siap diproses.');
-    return this.view(buyer,await this.open(buyer,'claim',order));
+    return this.view(buyer,await this.open(buyer,'claim',order,username));
   }
 
-  open(buyer,kind,order) {
+  open(buyer,kind,order,username) {
     const key=activeKey(buyer,kind,order?.id);
     const existing=this.local.authGet(key);
     const ticket=this.get(existing);
     if(ticket && (kind==='claim' || openState(ticket)))return Promise.resolve(ticket);
     if(this.opening.has(key))return this.opening.get(key);
-    const task=this.createTopic(buyer,kind,order,key).finally(()=>this.opening.delete(key));
+    const task=this.createTopic(buyer,kind,order,key,username).finally(()=>this.opening.delete(key));
     this.opening.set(key,task);
     return task;
   }
 
-  async createTopic(buyer,kind,order,key) {
+  async createTopic(buyer,kind,order,key,username) {
     const client=this.transport.client;
     await verifyTicketForum(client,this.forumId);
     const id=String((this.local.authGet('ticket:last-id') || 0)+1);
     this.local.authSet('ticket:last-id',Number(id));
     const ticket={id,buyer,orderId:order?.id || null,kind,status:'open',forumId:this.forumId,history:[]};
-    const name=[ticketTitle(ticket),order?.id,order?.product].filter(Boolean).join(' · ').replace(/\s+/g,' ');
-    const topic=await client.call('createForumTopic',{chat_id:this.forumId,name:[...name].slice(0,120).join('')});
+    const account=/^[A-Za-z0-9_]{1,32}$/.test(username || '') ? '@'+username : 'ID '+telegramId(buyer);
+    const name=(kind==='claim'?'Claim':'Chat')+' - '+account;
+    const topic=await client.call('createForumTopic',{chat_id:this.forumId,name});
     ticket.threadId=topic.message_thread_id;
     this.local.transaction(()=>{
       this.local.authSet(ticketKey(id),ticket);
@@ -183,7 +190,7 @@ export class SupportTickets {
     if(reference.action==='report') {
       const order=reference.orderId ? await this.ownedOrder(buyer,reference.orderId) : null;
       if(reference.orderId && !order){await this.send(buyer,'Pesanan tidak ditemukan.');return true;}
-      ticket=await this.open(buyer,'report',order);
+      ticket=await this.open(buyer,'report',order,message.from?.username);
       this.local.authSet(replyKey(buyer,quoted),{action:'reply',id:ticket.id});
     } else ticket=this.get(reference.id);
     if(ticket?.buyer!==buyer || ticket.forumId!==this.forumId || !openState(ticket)) {
