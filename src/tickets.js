@@ -42,6 +42,7 @@ export class SupportTickets {
     try {
       // Telegram has no Bot API read endpoint for a topic. Reapplying its name checks the ID without posting.
       await this.renameTopic(topic.threadId,topic.name,4000);
+      this.ensureTopicShortcuts(topic);
       return this.topicUrl(topic);
     } catch {
       return null;
@@ -50,7 +51,9 @@ export class SupportTickets {
   async openAdminTopic(buyer) {
     const current=this.buyerTopic(buyer);
     const profile=current?.name ? undefined : (await this.api.customer(buyer)).session?.profile;
-    return this.topicUrl(await this.prepareTopic(buyer,profile));
+    const topic=await this.prepareTopic(buyer,profile);
+    this.ensureTopicShortcuts(topic);
+    return this.topicUrl(topic);
   }
   setActive(buyer,active) { this.local.authSet(this.key('active',buyer),active || null); }
   send(jid,text,buttons=[],threadId) {
@@ -59,6 +62,20 @@ export class SupportTickets {
   forum(topic,text,buttons=[]) { return this.send(this.forumId,text,buttons,topic.threadId); }
   enqueueForum(id,topic,text,buttons=[]) {
     this.local.enqueue(id,this.forumId,{kind:'ticket_message',text,markup:{inline_keyboard:buttons},threadId:topic.threadId,protectContent:true});
+  }
+
+  contactButton(buyer) {
+    return {text:'Hubungi Buyer',url:'tg://user?id='+telegramId(buyer)};
+  }
+  ensureTopicShortcuts(topic,intro) {
+    const key=this.key('shortcuts',topic.threadId);
+    this.local.transaction(()=>{
+      if(this.local.authGet(key))return;
+      this.enqueueForum(key,topic,intro || '**Pintasan Buyer**',[
+        [this.contactButton(topic.buyer),{text:'Lihat Pesanan',callback_data:'sc:orders:0'}],
+      ]);
+      this.local.authSet(key,true);
+    });
   }
 
   orderOptions(order) {
@@ -153,7 +170,7 @@ export class SupportTickets {
     const topic={buyer,threadId,name};
     this.saveTopic(topic);
     const identityLine=[name!=='ID '+telegramId(buyer) && literal(name),username && username!==name && literal(username),'ID '+telegramId(buyer)].filter(Boolean).join(' · ');
-    this.enqueueForum(this.key('intro',buyer+':'+threadId),topic,`**Chat Buyer**\n\n${identityLine}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
+    this.ensureTopicShortcuts(topic,`**Chat Buyer**\n\n${identityLine}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
     if(current){
       const customer=await this.api.customer(buyer).catch(()=>null);
       const order=customer?.order;
@@ -372,7 +389,7 @@ export class SupportTickets {
       return;
     }
     if(action && !isPrivateTicketForum(await client.call('getChat',{chat_id:this.forumId})))return;
-    if(action==='hubungi')return this.forum(topic,'Buka chat Telegram langsung dengan buyer.',[[{text:'Hubungi Buyer',url:'tg://user?id='+telegramId(buyer)}]]);
+    if(action==='hubungi')return this.forum(topic,'Buka chat Telegram langsung dengan buyer.',[[this.contactButton(buyer)]]);
     if(action==='pesanan')return this.forumOrders(topic);
     if(command)return;
     const quoted=message.reply_to_message?.message_id;

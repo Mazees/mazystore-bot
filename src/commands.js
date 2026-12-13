@@ -32,15 +32,20 @@ export function registerAdminCommands(client,adminId) {
   return client.call('setMyCommands',{commands:adminCommands,scope:{type:'chat',chat_id:telegramId(adminId)}});
 }
 
-export function registerSupportCommands(client,forumId) {
-  return client.call('setMyCommands',{
-    scope:{type:'chat_administrators',chat_id:forumId},
-    commands:[
-      {command:'hubungi',description:'Buka chat pribadi buyer di topik ini'},
-      {command:'pesanan',description:'Lihat riwayat pesanan buyer di topik ini'},
-      {command:'catatan',description:'Tulis catatan internal di topik ini'},
-    ],
-  });
+export async function registerSupportCommands(client,forumId,adminId) {
+  const chat_id=forumId;
+  const commands=[
+    {command:'hubungi',description:'Buka chat pribadi buyer di topik ini'},
+    {command:'pesanan',description:'Lihat riwayat pesanan buyer di topik ini'},
+    {command:'catatan',description:'Tulis catatan internal di topik ini'},
+  ];
+  const scopes=[
+    {type:'chat',chat_id},
+    {type:'chat_administrators',chat_id},
+    {type:'chat_member',chat_id,user_id:Number(telegramId(adminId))},
+  ];
+  const [forum]=await Promise.allSettled(scopes.map(scope=>client.call('setMyCommands',{commands,scope})));
+  if(forum.status==='rejected')throw forum.reason;
 }
 
 export const aiCommands = [

@@ -20,7 +20,7 @@ export class StoreBot {
   async activateTicketForum(forumId) {
     if(this.support && this.support.forumId!==forumId)throw Object.assign(new Error('Forum bantuan sudah aktif di grup lain.'),{code:'TICKET_SETUP'});
     await verifyTicketForum(this.transport.client,forumId);
-    await registerSupportCommands(this.transport.client,forumId);
+    await registerSupportCommands(this.transport.client,forumId,this.config.adminId);
     this.local.authSet('ticket:forum-id',forumId);
     if(!this.support)this.useTicketForum(forumId);
   }

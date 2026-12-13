@@ -60,7 +60,7 @@ Setiap buyer memakai satu topik dengan nama tampilan Telegram. Bot memakai **@us
 
 Buyer bisa melanjutkan chat di bot. Untuk membalas pesan tertentu, gunakan Reply Telegram atau tombol **Balas**. Bot menghapus pesan sementara dari tombol **Balas** setelah jawaban masuk antrean. Gunakan `/akhirichat` atau buka katalog untuk menjeda chat. Teks dan media dikirim melalui fitur salin pesan Telegram.
 
-Admin membalas dengan mengetik langsung di topik buyer menggunakan akun yang disetel sebagai `ADMIN_TELEGRAM_ID`. Awali pesan atau caption album dengan `/catatan` untuk catatan internal. Di daftar command grup, `/hubungi` membuka chat Telegram langsung ke buyer dan `/pesanan` menampilkan riwayat pesanannya.
+Admin membalas dengan mengetik langsung di topik buyer menggunakan akun yang disetel sebagai `ADMIN_TELEGRAM_ID`. Awali pesan atau caption album dengan `/catatan` untuk catatan internal. Di daftar command grup, `/hubungi` membuka chat Telegram langsung ke buyer dan `/pesanan` menampilkan riwayat pesanannya. Kartu pintasan di topik menyediakan tombol **Hubungi Buyer** dan **Lihat Pesanan**. Buka ulang detail pesanan di admin untuk menambahkan kartu pintasan ke topik lama.
 
 Dari detail pesanan, **Hubungi Buyer** membuat topik jika buyer belum punya topik. Tombol berubah menjadi **Buka Topik Buyer** dan mengarah ke topik di grup. Jika topik sudah ada, kartu pesanan baru langsung menampilkan tautan topiknya. Gunakan **Perbarui Topik** jika topik sudah dihapus setelah kartu dikirim. Bot akan membuat topik pengganti.
 
