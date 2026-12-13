@@ -62,7 +62,12 @@ export class TelegramUpdates {
     if(photo)event.image=async()=>{if(Number(photo.file_size || 0)>this.config.maxImageBytes)throw new Error('Gambar terlalu besar. Maksimal 5 MB.');return photo.file_id;};
     if(!callback && message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
     try {
-      if(this.bot.support && await this.bot.support.handleBuyer(update,buyer)){this.local.markSeen(seen);return;}
+      const supportAction=await this.bot.support?.handleBuyer(update,buyer,text);
+      if(supportAction){
+        if(supportAction==='catalog')await this.bot.handle({...event,text:'/menu',buttonReply:undefined});
+        this.local.markSeen(seen);
+        return;
+      }
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
         if(/^\/start(?:\s|$)/.test(text)){

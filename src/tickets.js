@@ -1,11 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { executeOrderAction, notifyOrderAction, orderActions } from './admin/actions.js';
 import { money, orderStatus } from './admin/render.js';
-import { identity, literal, telegramId, telegramProfile } from './telegram.js';
+import { identity, literal, mainKeyboard, telegramId, telegramProfile } from './telegram.js';
 
 const row = (text,callback_data) => [{text,callback_data}];
 const orderIdPattern = /^MZ-[A-Fa-f0-9]{16}$/;
 const commandPattern = /^\s*\/([a-z_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i;
 const replyMarkup = {inline_keyboard:[row('Balas','sc:reply')]};
+const reopenMarkup = {inline_keyboard:[row('Buka Sesi Chat Dengan Admin','sc:open'),...replyMarkup.inline_keyboard]};
+const endChatLabel = 'Akhiri Sesi Chat';
+const receiptInterval = 2500;
+export const chatSessionKeyboard = {is_persistent:true,resize_keyboard:true,keyboard:[[{text:endChatLabel,style:'danger'}]]};
 
 const profileUsername = profile => /^[A-Za-z0-9_]{1,32}$/.test(profile?.username || '') ? '@'+profile.username : '';
 const profileTopicName = profile => [...(profile?.name?.replace(/\s+/gu,' ').trim() || profileUsername(profile))].slice(0,128).join('');
@@ -193,7 +198,40 @@ export class SupportTickets {
 
   async openChat(buyer,profile) {
     const topic=await this.prepareTopic(buyer,profile);
-    return this.sendBuyerChat(topic,'**Chat dengan admin**\n\nTekan **Balas** atau reply pesan ini. Balasan admin akan masuk ke chat ini.');
+    const sent=await this.transport.send(buyer,{
+      text:'**Sesi chat dengan admin aktif**\n\nPesan yang kamu kirim di sini akan diteruskan ke admin. Tekan **Akhiri Sesi Chat** untuk kembali ke menu.',
+      standardMarkdown:true,markup:chatSessionKeyboard,
+    });
+    this.local.transaction(()=>{
+      const key=this.key('chat-session',buyer);
+      if(!this.chatSession(buyer))this.local.authSet(key,{id:randomUUID()});
+      this.local.authSet(this.key('reply',buyer+':'+sent.id),{buyer,threadId:topic.threadId});
+    });
+    return sent;
+  }
+  chatSession(buyer) { return this.local.authGet(this.key('chat-session',buyer)); }
+  sessionNotice(buyer,session) {
+    return this.send(buyer,'Sesi chat dengan admin masih aktif. Akhiri sesi untuk membuka menu.',[
+      row(endChatLabel,'sc:end:'+session.id),
+      row('Akhiri Sesi Chat & Buka Katalog','sc:catalog:'+session.id),
+    ]);
+  }
+  async endChat(buyer) {
+    await this.transport.client.call('sendMessage',{
+      chat_id:telegramId(buyer),text:'Sesi chat dengan admin sudah berakhir.',reply_markup:mainKeyboard,
+    });
+    this.local.authSet(this.key('chat-session',buyer),null);
+  }
+  enqueueChatReceipt(job,buyer) {
+    const session=this.chatSession(buyer);
+    if(!session || session.id!==job.payload.sessionId)return;
+    const now=Date.now();
+    const newBurst=now-(session.lastDeliveredAt || 0)>=receiptInterval;
+    this.local.authSet(this.key('chat-session',buyer),{...session,lastDeliveredAt:now});
+    if(newBurst)this.local.enqueue(this.key('receipt',job.id),buyer,{
+      kind:'support_receipt',sessionId:session.id,text:'✅ Pesan diteruskan ke admin',
+      markup:{inline_keyboard:[row(endChatLabel,'sc:end:'+session.id)]},
+    });
   }
   async chooseOrder(buyer,page=0) {
     const {items,hasNext}=await this.api.customerOrders(buyer,page*10);
@@ -255,10 +293,10 @@ export class SupportTickets {
     if(message.media_group_id)return this.key('album',message.chat.id+':'+message.media_group_id);
   }
 
-  relay(updateId,topic,message,from,reference,internal=false) {
+  relay(updateId,topic,message,from,reference,internal=false,sessionId) {
     const incoming=from==='buyer';
     const jid=incoming ? this.forumId : topic.buyer;
-    const payload={kind:'support_copy',topic,from,sourceChat:String(message.chat.id),ids:[message.message_id],replyTo:reference?.id,internal};
+    const payload={kind:'support_copy',topic,from,sourceChat:String(message.chat.id),ids:[message.message_id],replyTo:reference?.id,internal,sessionId};
     const album=this.albumKey(message);
     if(album && this.local.appendSupportAlbum(album,jid,payload))return;
     if(!internal)this.local.enqueue(this.key('copy',updateId),jid,payload);
@@ -269,7 +307,7 @@ export class SupportTickets {
     let topic=incoming ? this.buyerTopic(originalTopic.buyer) || originalTopic : originalTopic;
     const to=incoming ? this.forumId : telegramId(topic.buyer);
     const client=this.transport.client;
-    const markup=incoming ? undefined : replyMarkup;
+    const markup=incoming ? undefined : this.chatSession(topic.buyer) ? replyMarkup : reopenMarkup;
     const copy = async () => {
       const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
       if(album)return client.call('copyMessages',{...options,message_ids:ids});
@@ -299,8 +337,11 @@ export class SupportTickets {
         this.local.authSet(this.key('reply',job.jid+':'+copied),{buyer:topic.buyer,threadId:topic.threadId,id:original});
         if(original)this.local.authSet(this.key('reply',(incoming?topic.buyer:this.forumId)+':'+original),{buyer:topic.buyer,threadId:topic.threadId,id:copied});
       }
+      if(incoming && job.payload.sessionId && copies.length===ids.length)this.enqueueChatReceipt(job,topic.buyer);
     });
-    if(album && markup)await client.call('editMessageReplyMarkup',{chat_id:to,message_id:last,reply_markup:markup}).catch(()=>{});
+    if(album && markup)await client.call('editMessageReplyMarkup',{chat_id:to,message_id:last,reply_markup:markup}).catch(async ()=>{
+      if(!this.chatSession(topic.buyer))await this.send(topic.buyer,'Admin mengirim pesan.',[reopenMarkup.inline_keyboard[0]]).catch(()=>{});
+    });
     return {id:String(last)};
   }
   async reportCopyFailure(job,text='Pesan ini tidak dapat diteruskan oleh Telegram.') {
@@ -311,11 +352,21 @@ export class SupportTickets {
     }).catch(()=>{});
   }
 
-  async handleBuyer(update,buyer) {
+  async handleBuyer(update,buyer,normalizedText) {
+    const session=this.chatSession(buyer);
     const callback=update.callback_query;
     if(callback) {
-      if(!/^(sc|tk):/.test(callback.data || ''))return false;
-      const [prefix,action,target]=callback.data.split(':');
+      const [prefix,action,target]=(callback.data || '').split(':');
+      if(prefix==='sc' && ['end','catalog'].includes(action)){
+        if(!session || target!==session.id)return true;
+        await this.endChat(buyer);
+        return action==='catalog' ? 'catalog' : true;
+      }
+      if(session && !(prefix==='sc' && ['reply','open'].includes(action))){
+        await this.sessionNotice(buyer,session);
+        return true;
+      }
+      if(prefix!=='sc' && prefix!=='tk')return false;
       const profile=telegramProfile(callback.from);
       const sourceId=callback.message.message_id;
       if(prefix==='sc' && action==='reply'){
@@ -331,21 +382,34 @@ export class SupportTickets {
     }
     const message=update.message;
     if(!message || message.is_automatic_forward)return false;
-    if(commandPattern.test(message.text || ''))return false;
     const quoted=message.reply_to_message?.message_id;
+    const raw=(message.text || '').trim();
+    const command=commandPattern.exec(raw);
+    if(session && raw===endChatLabel){
+      await this.endChat(buyer);
+      return true;
+    }
+    const keyboardAction=message.text && !quoted && normalizedText && normalizedText!==raw && /^\/(menu|pesanan|chat|batal)$/.test(normalizedText);
+    const proofReply=quoted && this.local.authGet(`proof-request:${buyer}:${quoted}`);
+    if(session && (command || keyboardAction || proofReply)){
+      if(command?.[1].toLowerCase()==='chat' || keyboardAction && normalizedText==='/chat'){
+        await this.openChat(buyer,telegramProfile(message.from));
+      } else await this.sessionNotice(buyer,session);
+      return true;
+    }
+    if(command || proofReply)return false;
     const reference=quoted && this.local.authGet(this.key('reply',buyer+':'+quoted));
     const oldRef=quoted && !reference && this.local.authGet(`ticket:reply:${buyer}:${quoted}`);
     const oldTicket=oldRef?.id && this.local.authGet('ticket:record:'+oldRef.id);
     const legacyReply=oldTicket?.buyer===buyer && oldTicket.forumId===this.forumId || oldRef?.action==='report';
     const album=this.albumKey(message);
-    if(reference?.buyer!==buyer && !legacyReply && !(album && this.local.outboxStatus(album)))return false;
-    if(quoted && this.local.authGet(`proof-request:${buyer}:${quoted}`))return false;
+    if(!session && reference?.buyer!==buyer && !legacyReply && !(album && this.local.outboxStatus(album)))return false;
     if(!message.message_id || !hasContent(message))return false;
     if(oldRef?.action==='report' && oldRef.orderId && !await this.ownedOrder(buyer,oldRef.orderId))return false;
     const profile=telegramProfile(message.from);
     const current=this.buyerTopic(buyer);
     const topic=current || await this.prepareTopic(buyer,profile);
-    this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null);
+    this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null,false,session?.id);
     if(reference?.promptId)await this.deletePrompt(buyer,reference.promptId);
     const latestName=profileTopicName(profile);
     if(current && latestName && latestName!==current.name){

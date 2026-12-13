@@ -9,7 +9,7 @@ import { telegramId, telegramActionLink, mainKeyboard } from './telegram.js';
 import { renderMessage, splitMessage } from './ui.js';
 import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
-import { isPrivateTicketForum } from './tickets.js';
+import { chatSessionKeyboard, isPrivateTicketForum } from './tickets.js';
 import { claimMessage, isClaimMessage } from './contact.js';
 
 const deliveryTitle = 'MAZY STORE | BARANG';
@@ -32,6 +32,7 @@ export class Transport {
     if(!this.client)throw new Error('Telegram belum tersambung.');
     const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
     if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
+    if(content.markup?.keyboard && this.support?.chatSession(jid))content={...content,markup:chatSessionKeyboard};
     let text=content.text || content.caption || '';
     const link=!content.standardMarkdown && !content.html && !content.plain && !content.markup && telegramActionLink(text);
     if(link){content={...content,markup:{inline_keyboard:[[{text:/CLAIM/.test(text)?'CLAIM':'Buka chat',url:link,style:'primary'}]]}};text=text.replace(link,'').trim();}
@@ -211,6 +212,10 @@ export class Transport {
       let job;
       while (this.client && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
         if(job.payload.kind==='ticket_close' || job.payload.kind==='support_copy' && job.payload.internal){
+          this.store.setStatus(job.id,'retired');
+          continue;
+        }
+        if(job.payload.kind==='support_receipt' && this.support?.chatSession(job.jid)?.id!==job.payload.sessionId){
           this.store.setStatus(job.id,'retired');
           continue;
         }
