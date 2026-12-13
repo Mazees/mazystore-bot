@@ -1,21 +1,18 @@
-import { identity, telegramId } from './telegram.js';
+import { executeOrderAction, notifyOrderAction, orderActions } from './admin/actions.js';
+import { money, orderStatus } from './admin/render.js';
+import { needsProof } from './proof.js';
+import { identity, literal, telegramId } from './telegram.js';
 
-const ticketKey = id => 'ticket:record:'+id;
-const buyerKey = buyer => 'ticket:buyer:'+buyer;
-const activeKey = (buyer,kind,orderId) => `ticket:active:${buyer}:${kind}:${orderId || 'general'}`;
-const replyKey = (chat,id) => `ticket:reply:${chat}:${id}`;
-const label = ticket => ticket.kind==='claim' ? 'Klaim' : ticket.orderId ? 'Laporan' : 'Bantuan Umum';
-const ticketTitle = ticket => `Tiket #${ticket.id} · ${label(ticket)}`;
 const row = (text,callback_data) => [{text,callback_data}];
-const ownedId = /^MZ-[A-Fa-f0-9]{16}$/;
-const replyButton = ticket => row('Balas Tiket #'+ticket.id,'tk:reply:'+ticket.id);
-const openState = ticket => ticket.status==='open';
+const orderIdPattern = /^MZ-[A-Fa-f0-9]{16}$/;
+const commandPattern = /^\s*\/([a-z_]+)(?:@([a-z0-9_]+))?(?=\s|$)/i;
+const replyMarkup = {inline_keyboard:[row('Balas','sc:reply')]};
+
 export const isPrivateTicketForum = chat => chat?.type==='supergroup' && chat.is_forum && !chat.username && !chat.active_usernames?.length;
 
 export function ticketForumFromLink(value) {
-  if(/^-100[1-9]\d*$/.test(value))return value;
-  const match=value.match(/^(?:https:\/\/)?t\.me\/c\/([1-9]\d*)\/[1-9]\d*(?:\/[1-9]\d*)?\/?(?:\?[^\s#]*)?$/i);
-  return match ? '-100'+match[1] : null;
+  const match=value.trim().match(/^(?:https:\/\/)?t\.me\/(?:\+|joinchat\/)([A-Za-z0-9_-]+)\/?(?:\?[^\s#]*)?$/i);
+  return match?.[1] || null;
 }
 
 export async function verifyTicketForum(client,forumId) {
@@ -34,215 +31,348 @@ export class SupportTickets {
     this.opening=new Map();
   }
 
+  key(type,id) { return `support:${this.forumId}:${type}:${id}`; }
+  buyerTopic(buyer) { return this.local.authGet(this.key('buyer',buyer)); }
+  setActive(buyer,active) { this.local.authSet(this.key('active',buyer),active || null); }
+  send(jid,text,buttons=[],threadId) {
+    return this.transport.send(jid,{text,standardMarkdown:true,markup:{inline_keyboard:buttons},threadId,protectContent:Boolean(threadId)});
+  }
+  forum(topic,text,buttons=[]) { return this.send(this.forumId,text,buttons,topic.threadId); }
+  enqueueForum(id,topic,text,buttons=[]) {
+    this.local.enqueue(id,this.forumId,{kind:'ticket_message',text,markup:{inline_keyboard:buttons},threadId:topic.threadId,protectContent:true});
+  }
+
   orderOptions(order) {
     return [
       ...(order.status==='processing' && order.delivery_mode==='manual' ? [{label:'Klaim Pesanan',buttonText:'Klaim Pesanan',command:'/klaim'}] : []),
       {label:'Laporkan Masalah',buttonText:'Laporkan Masalah',command:'/lapor'},
     ];
   }
-
-  get(id) { return this.local.authGet(ticketKey(id)); }
-  existing(buyer,kind,orderId) { return this.get(this.local.authGet(activeKey(buyer,kind,orderId))); }
-  ownedOrder(buyer,orderId) {
-    if(!ownedId.test(orderId || ''))return null;
-    return this.api.order(orderId).then(order=>order.buyer===buyer ? order : null,error=>{
+  async ownedOrder(buyer,id) {
+    if(!orderIdPattern.test(id || ''))return null;
+    try {
+      const order=await this.api.order(id);
+      return order.buyer===buyer ? order : null;
+    } catch(error) {
       if(error.status===404)return null;
       throw error;
+    }
+  }
+
+  saveTopic(topic) {
+    this.local.transaction(()=>{
+      this.local.authSet(this.key('buyer',topic.buyer),topic);
+      this.local.authSet(this.key('topic',topic.threadId),topic.buyer);
     });
   }
-  send(jid,text,buttons=[],extra={}) {
-    return this.transport.send(jid,{text,standardMarkdown:true,markup:{inline_keyboard:buttons},...extra});
+  legacyTopic(buyer) {
+    const topics=(this.local.authGet('ticket:buyer:'+buyer) || [])
+      .map(id=>this.local.authGet('ticket:record:'+id))
+      .filter(ticket=>ticket?.forumId===this.forumId && ticket.threadId);
+    return topics.find(ticket=>ticket.status==='open') || topics[0];
   }
-  enqueue(id,jid,text,buttons,extra={}) {
-    this.local.enqueue('ticket:'+id,jid,{kind:'ticket_message',text,markup:{inline_keyboard:buttons},...extra});
+  async topicForAdmin(threadId) {
+    const buyer=this.local.authGet(this.key('topic',threadId));
+    if(buyer)return this.buyerTopic(buyer);
+    if(!this.legacyThreads){
+      this.legacyThreads=new Map();
+      const buyers=new Set();
+      for(let id=Number(this.local.authGet('ticket:last-id') || 0);id>0;id--){
+        const ticket=this.local.authGet('ticket:record:'+id);
+        if(ticket?.forumId===this.forumId)buyers.add(ticket.buyer);
+      }
+      for(const owner of buyers){
+        const legacy=this.legacyTopic(owner);
+        if(legacy)this.legacyThreads.set(legacy.threadId,owner);
+      }
+    }
+    const owner=this.legacyThreads.get(threadId);
+    if(owner && !this.buyerTopic(owner))return this.prepareTopic(owner);
   }
-  hasOpen(buyer) {
-    return (this.local.authGet(buyerKey(buyer)) || []).some(id=>{
-      const ticket=this.get(id);
-      return ticket?.forumId===this.forumId && openState(ticket);
-    });
-  }
-
-  async list(buyer,page=0) {
-    const ids=this.local.authGet(buyerKey(buyer)) || [];
-    const items=ids.slice(page*10,page*10+10).map(id=>this.get(id)).filter(Boolean);
-    const buttons=items.map(ticket=>row(`#${ticket.id} · ${label(ticket)} · ${ticket.orderId || 'Umum'} · ${openState(ticket)?'Aktif':'Selesai'}`,'tk:view:'+ticket.id));
-    if(page>0)buttons.push(row('Tiket lebih baru','tk:list:'+(page-1)));
-    if(ids.length>(page+1)*10)buttons.push(row('Tiket lebih lama','tk:list:'+(page+1)));
-    buttons.push(row('Laporkan Masalah Pesanan','tk:orders:0'),row('Bantuan Umum','tk:report:general'));
-    return this.send(buyer,'**Tiket Saya**\n\n'+(ids.length?'Pilih tiket untuk melihat status atau membalas.':'Belum ada tiket.'),buttons);
-  }
-
-  async chooseOrder(buyer,page=0) {
-    const {items,hasNext}=await this.api.customerOrders(buyer,page*10);
-    const buttons=items.map(order=>row(`${order.id} · ${[...order.product].slice(0,35).join('')}`,'tk:report:'+order.id));
-    if(page>0)buttons.push(row('Pesanan lebih baru','tk:orders:'+(page-1)));
-    if(hasNext)buttons.push(row('Pesanan lebih lama','tk:orders:'+(page+1)));
-    buttons.push(row('Tiket Saya','tk:list:0'));
-    return this.send(buyer,'**Laporkan Masalah**\n\n'+(items.length?'Pilih pesanan yang ingin dilaporkan.':'Belum ada pesanan. Gunakan Bantuan Umum dari Tiket Saya.'),buttons);
-  }
-
-  view(buyer,ticket) {
-    const text=[`**${ticketTitle(ticket)}**`,ticket.orderId ? 'Pesanan: '+ticket.orderId:null,
-      'Status: '+(openState(ticket)?'Aktif':'Selesai'),
-      ...ticket.history.slice(-8).map(({from,text,photo})=>`${from==='admin'?'Admin':'Kamu'}: ${[...text].slice(0,300).join('')}${photo?' [Foto]':''}`),
-    ].filter(Boolean).join('\n\n');
-    return this.send(buyer,text,[...(openState(ticket)?[replyButton(ticket)]:[]),row('Tiket Saya','tk:list:0')]);
-  }
-
-  async prompt(chat,record,threadId) {
-    const text=record.action==='report' ? 'Balas pesan ini dengan penjelasan atau foto masalahmu.' :
-      `Balas pesan ini untuk mengirim teks atau foto ke ${threadId?'buyer':'admin'} di Tiket #${record.id}.`;
-    const message=await this.transport.client.call('sendMessage',{
-      chat_id:threadId?chat:telegramId(chat),message_thread_id:threadId,text,
-      reply_markup:{force_reply:true,input_field_placeholder:'Tulis pesan atau kirim foto'},
-    });
-    this.local.authSet(replyKey(chat,message.message_id),{...record,threadId});
-  }
-
-  async startReport(buyer,target) {
-    const order=target==='general' ? null : await this.ownedOrder(buyer,target);
-    if(target!=='general' && !order)return this.send(buyer,'Pesanan tidak ditemukan.');
-    const existing=this.existing(buyer,'report',order?.id);
-    if(existing && openState(existing))return this.view(buyer,existing);
-    return this.prompt(buyer,{action:'report',orderId:order?.id});
-  }
-
-  async claim(buyer,orderId,username) {
-    const existing=this.existing(buyer,'claim',orderId);
-    if(existing)return this.view(buyer,existing);
-    const order=await this.ownedOrder(buyer,orderId);
-    if(order?.status!=='processing' || order.delivery_mode!=='manual')return this.send(buyer,'Klaim tersedia untuk pesanan manual yang sudah siap diproses.');
-    return this.view(buyer,await this.open(buyer,'claim',order,username));
-  }
-
-  open(buyer,kind,order,username) {
-    const key=activeKey(buyer,kind,order?.id);
-    const existing=this.local.authGet(key);
-    const ticket=this.get(existing);
-    if(ticket && (kind==='claim' || openState(ticket)))return Promise.resolve(ticket);
-    if(this.opening.has(key))return this.opening.get(key);
-    const task=this.createTopic(buyer,kind,order,key,username).finally(()=>this.opening.delete(key));
-    this.opening.set(key,task);
+  prepareTopic(buyer,username) {
+    if(this.opening.has(buyer))return this.opening.get(buyer);
+    const task=this.ensureTopic(buyer,username).finally(()=>this.opening.delete(buyer));
+    this.opening.set(buyer,task);
     return task;
   }
-
-  async createTopic(buyer,kind,order,key,username) {
+  async ensureTopic(buyer,username) {
+    const current=this.buyerTopic(buyer);
+    if(current)return current;
     const client=this.transport.client;
     await verifyTicketForum(client,this.forumId);
-    const id=String((this.local.authGet('ticket:last-id') || 0)+1);
-    this.local.authSet('ticket:last-id',Number(id));
-    const ticket={id,buyer,orderId:order?.id || null,kind,status:'open',forumId:this.forumId,history:[]};
+    const legacy=this.legacyTopic(buyer);
     const account=/^[A-Za-z0-9_]{1,32}$/.test(username || '') ? '@'+username : 'ID '+telegramId(buyer);
-    const name=(kind==='claim'?'Claim':'Chat')+' - '+account;
-    const topic=await client.call('createForumTopic',{chat_id:this.forumId,name});
-    ticket.threadId=topic.message_thread_id;
-    this.local.transaction(()=>{
-      this.local.authSet(ticketKey(id),ticket);
-      this.local.authSet(key,id);
-      this.local.authSet(buyerKey(buyer),[id,...(this.local.authGet(buyerKey(buyer)) || [])]);
-      const text=[`**${ticketTitle(ticket)}**`,order ? `Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: ${order.quantity}`:null,
-        'Gunakan tombol Balas Buyer untuk mengirim pesan ke buyer. Pesan biasa di topik ini menjadi catatan internal.'].filter(Boolean).join('\n\n');
-      this.enqueue('header:'+id,this.forumId,text,[row('Balas Buyer','tk:adminreply:'+id),row(kind==='claim'?'Tandai Selesai':'Tutup Tiket','tk:close:'+id)],{threadId:ticket.threadId,protectContent:true});
-    });
-    return ticket;
+    const name='Chat - '+account;
+    let threadId=legacy?.threadId;
+    if(threadId){
+      try {
+        if(legacy.status==='closed')await client.call('reopenForumTopic',{chat_id:this.forumId,message_thread_id:threadId})
+          .catch(error=>{if(!error.topicNotModified)throw error;});
+        await client.call('editForumTopic',{chat_id:this.forumId,message_thread_id:threadId,name})
+          .catch(error=>{if(!error.topicNotModified)throw error;});
+      } catch(error) {
+        if(!error.topicMissing)throw error;
+        threadId=null;
+      }
+    }
+    if(!threadId){
+      const topic=await client.call('createForumTopic',{chat_id:this.forumId,name});
+      threadId=topic.message_thread_id;
+    }
+    const topic={buyer,threadId};
+    this.saveTopic(topic);
+    this.enqueueForum(this.key('intro',buyer),topic,`**Chat Buyer**\n\n${literal(account)} · ID ${telegramId(buyer)}\n\nKetik di topik ini untuk membalas buyer. Awali teks atau caption dengan /catatan untuk menyimpannya di grup. Gunakan /hubungi atau /pesanan di topik ini.`);
+    return topic;
   }
 
-  relay(updateId,ticket,message,from) {
-    const job='message:'+updateId;
-    if(this.local.outboxStatus('ticket:'+job))return;
-    const text=(message.text || message.caption || '').trim();
-    const image=message.photo?.at(-1)?.file_id;
-    const intro=`**${ticketTitle(ticket)}**\n${from==='admin'?'Admin':'Buyer'}${text?'\n\n'+text:''}`;
+  async openChat(buyer,username) {
+    await this.prepareTopic(buyer,username);
+    this.setActive(buyer,true);
+    return this.send(buyer,'**Chat dengan admin**\n\nKirim pesan langsung di sini. Balasan admin akan masuk ke chat ini. Ketik /akhirichat untuk kembali ke menu bot.');
+  }
+  endChat(buyer) {
+    this.setActive(buyer,false);
+    return this.send(buyer,'Chat dengan admin dijeda. Gunakan /chat untuk lanjut atau /menu untuk membuka katalog.');
+  }
+  async chooseOrder(buyer,page=0) {
+    const {items,hasNext}=await this.api.customerOrders(buyer,page*10);
+    const buttons=items.map(order=>row(`${order.id} · ${[...order.product].slice(0,35).join('')}`,'sc:report:'+order.id));
+    if(page>0)buttons.push(row('Pesanan lebih baru','sc:orders:'+(page-1)));
+    if(hasNext)buttons.push(row('Pesanan lebih lama','sc:orders:'+(page+1)));
+    buttons.push(row('Hubungi Admin','sc:open'));
+    return this.send(buyer,'**Laporkan Masalah**\n\n'+(items.length?'Pilih pesanan yang ingin dilaporkan.':'Belum ada pesanan.'),buttons);
+  }
+  async startReport(buyer,target,username,requestId) {
+    const order=await this.ownedOrder(buyer,target);
+    if(!order)return this.send(buyer,'Pesanan tidak ditemukan.');
+    const topic=await this.prepareTopic(buyer,username);
+    this.enqueueForum(this.key('report',requestId),topic,`**Laporan Pesanan**\n\n${this.orderDetails(order)}`);
+    this.setActive(buyer,true);
+    return this.send(buyer,`**Laporan ${order.id}**\n\nCeritakan masalahnya di chat ini.`);
+  }
+  orderDetails(order) {
+    return `Pesanan ${order.id}\nProduk ${literal(order.product)}\nVarian ${literal(order.variant)}\nJumlah ${order.quantity}\nTotal ${money(order.total)}\nStatus ${orderStatus(order)}`;
+  }
+  async claim(buyer,id,username) {
+    const order=await this.ownedOrder(buyer,id);
+    if(order?.status!=='processing' || order.delivery_mode!=='manual')return this.send(buyer,'Klaim tersedia untuk pesanan manual yang berstatus Diproses.');
+    const topic=await this.prepareTopic(buyer,username);
+    this.cardForClaim(topic,order);
+    this.setActive(buyer,true);
+    return this.send(buyer,`**Klaim ${order.id}**\n\nKlaim masuk ke antrean admin. Kamu bisa lanjut chat dan menerima balasan di sini.`);
+  }
+  cardForClaim(topic,order) {
+    const buttons=[row('Tandai Pesanan Selesai','sc:complete:'+order.id)];
+    if(orderActions(order).some(action=>action.id==='refund'))buttons.push(row('Tawarkan Refund','sc:refund:'+order.id));
+    const claimKey=this.key('claim',order.id);
     this.local.transaction(()=>{
-      this.local.authSet(ticketKey(ticket.id),{...ticket,history:[...ticket.history,{from,text,photo:Boolean(image)}].slice(-20)});
-      if(from==='admin')this.enqueue(job,ticket.buyer,intro,[replyButton(ticket)],{image});
-      else this.enqueue(job,ticket.forumId,intro,[],{threadId:ticket.threadId,image,protectContent:true});
+      if(this.local.authGet(claimKey))return;
+      this.enqueueForum(claimKey,topic,`**Klaim Pesanan**\n\n${this.orderDetails(order)}`,buttons);
+      this.local.authSet(claimKey,{buyer:topic.buyer,threadId:topic.threadId});
     });
   }
 
-  async handleBuyer(update,buyer) {
+  async promptReply(callback,buyer,reference) {
+    const client=this.transport.client;
+    const messageId=callback.message.message_id;
+    const promptKey=this.key('prompt-for',buyer+':'+messageId);
+    const previous=this.local.authGet(promptKey);
+    const sent=await client.call('sendMessage',{
+      chat_id:telegramId(buyer),text:'Balas admin',
+      reply_parameters:{message_id:messageId,allow_sending_without_reply:true},
+      reply_markup:{force_reply:true,input_field_placeholder:'Balas admin'},
+    });
+    this.local.transaction(()=>{
+      this.local.authSet(promptKey,sent.message_id);
+      this.local.authSet(this.key('reply',buyer+':'+sent.message_id),{...reference,promptId:sent.message_id,messageId});
+    });
+    if(previous)await this.deletePrompt(buyer,previous);
+  }
+  async deletePrompt(buyer,id) {
+    await this.transport.client.call('deleteMessage',{chat_id:telegramId(buyer),message_id:id}).catch(()=>{});
+  }
+
+  relay(updateId,topic,message,from,reference,internal=false) {
+    const incoming=from==='buyer';
+    const jid=incoming ? this.forumId : topic.buyer;
+    const payload={kind:'support_copy',topic,from,sourceChat:String(message.chat.id),ids:[message.message_id],replyTo:reference?.id,internal};
+    if(message.media_group_id) {
+      const key=this.key('album',payload.sourceChat+':'+message.media_group_id);
+      if(this.local.appendSupportAlbum(key,jid,payload))return;
+    }
+    if(!internal)this.local.enqueue(this.key('copy',updateId),jid,payload);
+  }
+  async deliver(job) {
+    const {topic,from,sourceChat,ids,replyTo,album}=job.payload;
+    const incoming=from==='buyer';
+    const to=incoming ? this.forumId : telegramId(topic.buyer);
+    const client=this.transport.client;
+    const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
+    const reply=replyTo ? {message_id:replyTo,allow_sending_without_reply:true} : undefined;
+    const markup=incoming ? undefined : replyMarkup;
+    let copies;
+    if(album) {
+      copies=await client.call('copyMessages',{...options,message_ids:ids});
+    } else {
+      copies=[await client.call('copyMessage',{...options,message_id:ids[0],reply_parameters:reply,reply_markup:markup})];
+    }
+    if(copies.length!==ids.length) {
+      const error=Object.assign(new Error('Telegram tidak bisa menyalin seluruh pesan.'),{status:400});
+      if(!copies.length)throw error;
+      await this.reportCopyFailure(job,'Sebagian isi album tidak dapat diteruskan oleh Telegram.');
+    }
+    const last=copies.at(-1).message_id;
+    this.local.transaction(()=>{
+      for(let index=0;index<copies.length;index++){
+        const copied=copies[index].message_id;
+        // A partial album response does not identify which source items Telegram skipped.
+        const original=copies.length===ids.length ? ids[index] : undefined;
+        this.local.authSet(this.key('reply',job.jid+':'+copied),{buyer:topic.buyer,threadId:topic.threadId,id:original});
+        if(original)this.local.authSet(this.key('reply',(incoming?topic.buyer:this.forumId)+':'+original),{buyer:topic.buyer,threadId:topic.threadId,id:copied});
+      }
+    });
+    if(album && markup)await client.call('editMessageReplyMarkup',{chat_id:to,message_id:last,reply_markup:markup}).catch(()=>{});
+    return {id:String(last)};
+  }
+  async reportCopyFailure(job,text='Pesan ini tidak dapat diteruskan oleh Telegram.') {
+    const {from,topic,ids,sourceChat}=job.payload;
+    await this.transport.client.call('sendMessage',{
+      chat_id:sourceChat,text,message_thread_id:from==='admin'?topic.threadId:undefined,
+      reply_parameters:{message_id:ids[0],allow_sending_without_reply:true},
+    }).catch(()=>{});
+  }
+
+  async handleBuyer(update,buyer,text) {
     const callback=update.callback_query;
-    if(callback?.data?.startsWith('tk:')) {
-      const [,action,target]=callback.data.split(':');
-      if(action==='list' || action==='orders') {
-        const page=Number(target);
-        if(Number.isSafeInteger(page) && page>=0 && page<=100000)await (action==='list'?this.list(buyer,page):this.chooseOrder(buyer,page));
-      } else if(action==='report')await this.startReport(buyer,target);
-      else if(action==='view' || action==='reply') {
-        const ticket=this.get(target);
-        if(ticket?.buyer!==buyer)await this.send(buyer,'Tiket tidak tersedia.');
-        else if(action==='view' || !openState(ticket))await this.view(buyer,ticket);
-        else await this.prompt(buyer,{action:'reply',id:ticket.id});
+    if(callback) {
+      if(!/^(sc|tk):/.test(callback.data || ''))return false;
+      const [prefix,action,target]=callback.data.split(':');
+      const username=callback.from.username;
+      const sourceId=callback.message.message_id;
+      if(prefix==='sc' && action==='reply'){
+        const reference=this.local.authGet(this.key('reply',buyer+':'+sourceId));
+        if(reference?.buyer===buyer)await this.promptReply(callback,buyer,reference);
+      } else if(action==='orders' && /^\d{1,5}$/.test(target))await this.chooseOrder(buyer,Number(target));
+      else if(action==='report' && target!=='general')await this.startReport(buyer,target,username,update.update_id);
+      else if(action==='open' || prefix==='tk'){
+        const legacy=['reply','view'].includes(action) ? this.local.authGet('ticket:record:'+target) : null;
+        if(!['reply','view'].includes(action) || legacy?.buyer===buyer)await this.openChat(buyer,username);
       }
       return true;
     }
     const message=update.message;
-    if(/^\s*\/\w+/.test(message?.text || ''))return false;
-    const quoted=message?.reply_to_message?.message_id;
-    const reference=quoted && this.local.authGet(replyKey(buyer,quoted));
-    if(!reference)return false;
-    if(!message.text?.trim() && !message.photo?.length) {
-      await this.send(buyer,'Balas pesan instruksi dengan teks atau foto.');
-      return true;
-    }
-    let ticket;
-    if(reference.action==='report') {
-      const order=reference.orderId ? await this.ownedOrder(buyer,reference.orderId) : null;
-      if(reference.orderId && !order){await this.send(buyer,'Pesanan tidak ditemukan.');return true;}
-      ticket=await this.open(buyer,'report',order,message.from?.username);
-      this.local.authSet(replyKey(buyer,quoted),{action:'reply',id:ticket.id});
-    } else ticket=this.get(reference.id);
-    if(ticket?.buyer!==buyer || ticket.forumId!==this.forumId || !openState(ticket)) {
-      await this.send(buyer,'Tiket ini sudah selesai atau tidak tersedia.',[row('Tiket Saya','tk:list:0')]);
-      return true;
-    }
-    this.relay(update.update_id,ticket,message,'buyer');
-    await this.send(buyer,`Pesan untuk Tiket #${ticket.id} masuk antrean. Balasan admin akan muncul di chat ini.`,[replyButton(ticket)]);
+    if(!message || message.is_automatic_forward)return false;
+    if(message.text && /^\s*\/(start|menu|admin)(?:\s|$)/i.test(text))this.setActive(buyer,false);
+    if(commandPattern.test(message.text ? text : ''))return false;
+    const quoted=message.reply_to_message?.message_id;
+    const reference=quoted && this.local.authGet(this.key('reply',buyer+':'+quoted));
+    const oldRef=quoted && !reference && this.local.authGet(`ticket:reply:${buyer}:${quoted}`);
+    const oldTicket=oldRef?.id && this.local.authGet('ticket:record:'+oldRef.id);
+    const legacyReply=oldTicket?.buyer===buyer && oldTicket.forumId===this.forumId || oldRef?.action==='report';
+    if(reference?.buyer!==buyer && !legacyReply && !this.local.authGet(this.key('active',buyer)))return false;
+    if(quoted && this.local.authGet(`proof-request:${buyer}:${quoted}`))return false;
+    if(!reference && !legacyReply && (message.photo?.length || message.document) && needsProof((await this.api.customer(buyer)).order))return false;
+    if(!message.message_id || !hasContent(message))return false;
+    if(oldRef?.action==='report' && oldRef.orderId && !await this.ownedOrder(buyer,oldRef.orderId))return false;
+    const topic=await this.prepareTopic(buyer,message.from?.username);
+    this.relay(update.update_id,topic,message,'buyer',reference?.threadId===topic.threadId?reference:null);
+    if(reference?.promptId)await this.deletePrompt(buyer,reference.promptId);
     return true;
   }
 
+  async forumOrders(topic,page=0) {
+    const {items,hasNext}=await this.api.customerOrders(topic.buyer,page*10);
+    const buttons=[];
+    if(page)buttons.push(row('Lebih baru','sc:orders:'+(page-1)));
+    if(hasNext)buttons.push(row('Lebih lama','sc:orders:'+(page+1)));
+    const orders=items.map(order=>`${order.id} · ${orderStatus(order)} · ${money(order.total)}\n${literal(order.product)} / ${literal(order.variant)}`);
+    return this.forum(topic,'**Riwayat Pesanan**\n\n'+(orders.join('\n\n') || 'Buyer belum memiliki pesanan.'),buttons);
+  }
   async handleForum(update) {
-    const callback=update.callback_query, message=callback?.message || update.message;
+    const callback=update.callback_query;
+    const message=callback?.message || update.message;
     const sender=callback?.from || message?.from;
-    if(!sender || sender.is_bot || identity(sender.id)!==this.config.adminId || message.sender_chat && !callback)return;
+    if(!sender || sender.is_bot || identity(sender.id)!==this.config.adminId || !callback && message.sender_chat)return;
+    const threadId=message.message_thread_id;
+    if(!threadId)return;
+    const client=this.transport.client;
+    const topic=await this.topicForAdmin(threadId);
+    if(topic?.threadId!==threadId)return;
+    const {buyer}=topic;
+    if(callback) {
+      if(!isPrivateTicketForum(await client.call('getChat',{chat_id:this.forumId})))return;
+      const [prefix,action,target,version]=callback.data?.split(':') || [];
+      if(prefix==='sc' && action==='orders' && /^\d{1,5}$/.test(target))return this.forumOrders(topic,Number(target));
+      if(prefix==='sc' && ['complete','confirm','refund'].includes(action))return this.claimAction(topic,action,target,version);
+      if(prefix==='tk' && ['close','confirm'].includes(action)){
+        const ticket=this.local.authGet('ticket:record:'+target);
+        if(ticket?.kind!=='claim' || ticket.buyer!==buyer || ticket.forumId!==this.forumId || ticket.threadId!==threadId)return;
+        const order=await this.ownedOrder(buyer,ticket.orderId);
+        if(order?.status==='processing' && order.delivery_mode==='manual')this.cardForClaim(topic,order);
+      }
+      return;
+    }
+    const text=message.text || message.caption || '';
+    const command=text.match(commandPattern);
+    const ours=command && (!command[2] || command[2].toLowerCase()===client.me.username?.toLowerCase());
+    const action=ours && command[1].toLowerCase();
+    if(action==='catatan'){
+      if(message.media_group_id)this.relay(update.update_id,topic,message,'admin',null,true);
+      return;
+    }
+    if(action && !isPrivateTicketForum(await client.call('getChat',{chat_id:this.forumId})))return;
+    if(action==='hubungi')return this.forum(topic,'Buka chat Telegram langsung dengan buyer.',[[{text:'Hubungi Buyer',url:'tg://user?id='+telegramId(buyer)}]]);
+    if(action==='pesanan')return this.forumOrders(topic);
+    if(command)return;
     const quoted=message.reply_to_message?.message_id;
-    const reference=!callback && quoted && this.local.authGet(replyKey(this.forumId,quoted));
-    const [,action,id]=callback?.data?.split(':') || [];
-    if(callback && !callback.data?.startsWith('tk:') || !callback && !reference)return;
-    const ticket=this.get(callback?id:reference.id);
-    if(!ticket || ticket.forumId!==this.forumId || ticket.threadId!==message.message_thread_id)return;
-    const extra={threadId:ticket.threadId,protectContent:true};
-    if(!openState(ticket))return this.send(this.forumId,`Tiket #${ticket.id} sudah selesai.`,[],extra);
-    if(action==='adminreply')return this.prompt(this.forumId,{action:'reply',id:ticket.id},ticket.threadId);
-    if(action==='close')return this.send(this.forumId,ticket.kind==='claim'?'Barang sudah diserahkan kepada buyer?':'Tutup tiket ini?',[row('Ya, Selesaikan','tk:confirm:'+ticket.id)],extra);
-    if(action==='confirm')return this.close(ticket);
-    if(!reference)return;
-    if(!message.text?.trim() && !message.photo?.length)return this.send(this.forumId,'Balas instruksi bot dengan teks atau foto.',[],extra);
-    this.relay(update.update_id,ticket,message,'admin');
-    return this.send(this.forumId,`Balasan Tiket #${ticket.id} masuk antrean untuk buyer.`,[],extra);
+    const refund=quoted && this.local.authGet(this.key('refund',quoted));
+    if(refund?.threadId===threadId) {
+      if(!isPrivateTicketForum(await client.call('getChat',{chat_id:this.forumId})))return;
+      const reason=(message.text || '').trim();
+      if(!reason || reason.length>300)return this.forum(topic,'Balas permintaan refund dengan alasan dalam teks, maksimal 300 karakter.');
+      return this.claimAction(topic,'offer',refund.orderId,String(refund.version),reason);
+    }
+    if(hasContent(message)){
+      const reference=quoted && this.local.authGet(this.key('reply',this.forumId+':'+quoted));
+      this.relay(update.update_id,topic,message,'admin',reference?.buyer===buyer && reference.threadId===threadId ? reference : null);
+    }
   }
 
-  async close(ticket) {
-    let completed;
-    if(ticket.kind==='claim') {
-      const order=await this.ownedOrder(ticket.buyer,ticket.orderId);
-      if(order?.status==='processing' && order.delivery_mode==='manual') {
-        completed=await this.api.action(order.id,{action:'complete',actor:'admin',expectedVersion:order.version,key:'ticket:complete:'+ticket.id});
-      } else if(!['completed','cancelled','refunded'].includes(order?.status)) {
-        return this.send(this.forumId,'Status pesanan belum mendukung penyelesaian klaim.',[],{threadId:ticket.threadId});
-      }
+  async claimAction(topic,action,id,version,reason) {
+    const claim=this.local.authGet(this.key('claim',id));
+    if(claim?.buyer!==topic.buyer || claim.threadId!==topic.threadId)return;
+    const order=await this.ownedOrder(topic.buyer,id);
+    const updatedAction=['refund','offer'].includes(action)?'refund':'complete';
+    if(order?.status!=='processing' || order.delivery_mode!=='manual' || !orderActions(order).some(choice=>choice.id===updatedAction)){
+      return this.forum(topic,'Tindakan ini sudah tidak tersedia untuk pesanan '+id+'. Gunakan /pesanan untuk melihat statusnya.');
     }
-    this.local.transaction(()=>{
-      this.local.authSet(ticketKey(ticket.id),{...ticket,status:'closed'});
-      const message=`**${ticketTitle(ticket)}**\n\nTiket selesai.${completed?' Pesanan '+completed.id+' sudah ditandai selesai.':''}`;
-      this.enqueue('closed:buyer:'+ticket.id,ticket.buyer,message,[row('Tiket Saya','tk:list:0')]);
-      this.enqueue('closed:forum:'+ticket.id,ticket.forumId,message,[],{threadId:ticket.threadId,protectContent:true});
-      this.local.enqueue('ticket:close-topic:'+ticket.id,ticket.forumId,{kind:'ticket_close',threadId:ticket.threadId});
-    });
-    if(completed) {
-      const result=await this.testimonials.post(completed);
-      if(result.status!=='disabled')await this.transport.text(this.config.adminId,result.message,'ticket:testimoni:'+ticket.id);
+    if(action==='complete')return this.forum(topic,'Barang untuk **'+id+'** sudah diserahkan ke buyer?',[
+      row('Ya, Tandai Selesai',`sc:confirm:${id}:${order.version}`),
+    ]);
+    if(action==='refund'){
+      const prompt=await this.transport.client.call('sendMessage',{
+        chat_id:this.forumId,message_thread_id:topic.threadId,text:`Balas pesan ini dengan alasan refund untuk ${id}.`,
+        reply_markup:{force_reply:true},protect_content:true,
+      });
+      this.local.authSet(this.key('refund',prompt.message_id),{threadId:topic.threadId,orderId:id,version:order.version});
+      return;
+    }
+    if(String(order.version)!==version)return this.forum(topic,'Data pesanan berubah. Buka kembali tindakan dari kartu klaim.');
+    const pending={action:updatedAction,key:`support:${updatedAction}:${id}:${version}`,version:order.version,reason};
+    let updated;
+    try { updated=await executeOrderAction(this.api,order,pending,this.transport.autoPayment); }
+    catch(error) {
+      if(error.status===409)return this.forum(topic,'Status pesanan berubah. Gunakan /pesanan untuk melihat status terbaru.');
+      throw error;
+    }
+    await notifyOrderAction(updated,pending,(jid,text,context)=>this.transport.text(jid,text,pending.key+':notice',context),true);
+    await this.forum(topic,`**${id}**\n\n${updatedAction==='refund'?'Penawaran refund dikirim ke buyer.':'Pesanan ditandai selesai.'}`);
+    if(updatedAction==='complete'){
+      const result=await this.testimonials.post(updated);
+      if(result.status!=='disabled')await this.transport.text(this.config.adminId,result.message,pending.key+':testimoni');
     }
   }
 }
+
+const contentFields=['text','photo','document','audio','video','voice','video_note','animation','sticker','contact','location','venue','poll','dice','game','paid_media','story','checklist'];
+const hasContent = message => contentFields.some(field=>message[field]!=null);

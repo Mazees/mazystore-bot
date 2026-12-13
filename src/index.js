@@ -1,6 +1,6 @@
 import { AdminAi } from './admin-ai.js';
 import { GroupAi } from './group-ai.js';
-import { registerPublicCommands, registerAdminCommands } from './commands.js';
+import { registerPublicCommands, registerAdminCommands, registerSupportCommands } from './commands.js';
 import pino from 'pino';
 import { loadConfig } from './config.js';
 import { StoreApi } from './api.js';
@@ -45,7 +45,7 @@ async function poll() {
   let offset=local.authGet('telegram:offset') || 0;
   while(!status.stopping) {
     try {
-      const batch=await client.call('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query']},35000);
+      const batch=await client.call('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query','my_chat_member']},35000);
       status.telegram=true;
       for(const update of batch){if(status.stopping)break;await updates.handle(update);offset=update.update_id+1;local.authSet('telegram:offset',offset);}
     } catch(error) {
@@ -66,5 +66,5 @@ async function shutdown(code=0) {
   local.close();process.exitCode=code;
 }
 process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
-try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId)]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);if(!status.stopping)adminAi.start();status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void runExpiry();void poll();}
+try {await client.start();const registrations=await Promise.allSettled([registerPublicCommands(client),registerAdminCommands(client,config.adminId),...(bot.support?[registerSupportCommands(client,bot.support.forumId)]:[])]);if(registrations.some(result=>result.status==='rejected'))logger.warn('Daftar command belum seluruhnya terdaftar. Admin dapat mengirim /start untuk mencoba ulang daftar khusus admin.');transport.attach(client);if(!status.stopping)adminAi.start();status.telegram=true;await probe();await runDelivery();logger.info({username:client.me.username},'Bot Telegram aktif');void runExpiry();void poll();}
 catch{logger.error('Telegram gagal dimulai. Periksa token BotFather dan koneksi panel.');await shutdown(1);}

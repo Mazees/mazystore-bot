@@ -138,14 +138,14 @@ export class Transport {
       this.store.authSet('proof-reason:'+orderId,null);
       await this.retirePaymentCards(jid,order);
       if(this.support)return this.menus.create(jid,{buyer:order.buyer,route:'command',orderId:order.id,banner:false,question:text,
-        options:[...this.support.orderOptions(order),{label:'Tiket Saya',command:'/tiket'},{label:'Katalog utama',command:'/menu'}]});
+        options:[...this.support.orderOptions(order),{label:'Hubungi Admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}]});
       return this.send(jid,{text,markup:mainKeyboard});
     }
     if(!admin) {
       if(order.payment_method==='autogopay')await this.retirePaymentCards(jid,order);
       const options = [
         ...(this.support?.orderOptions(order) || []),
-        ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',command:'/setujui'}] : []),
+        ...(order.status === 'refund_pending' && !order.refund_accepted ? [{label:'Setujui refund',buttonText:'Setujui refund',command:'/setujui'}] : []),
         ...(['awaiting_payment','awaiting_proof','review'].includes(order.status) ? [{label:'Batalkan pesanan',command:'/batal'}] : []),
         {label:'Pesanan saya',command:'/pesanan'}, {label:'Hubungi admin',command:'/chat'}, {label:'Katalog utama',command:'/menu'},
       ];
@@ -207,8 +207,13 @@ export class Transport {
     if (this.draining || !this.client || Date.now()<this.blockedUntil) return;
     this.draining = true;
     try {
+      this.store.releaseSupportAlbums();
       let job;
       while (this.client && (job = this.store.next() || (Date.now() >= this.nextBroadcastAt ? this.store.next('broadcast') : null))) {
+        if(job.payload.kind==='ticket_close' || job.payload.kind==='support_copy' && job.payload.internal){
+          this.store.setStatus(job.id,'retired');
+          continue;
+        }
         if(job.payload.kind==='qris' && Date.now()>=job.payload.deadline){this.store.setStatus(job.id,'retired');continue;}
         if (job.status === 'broadcast') this.nextBroadcastAt = Date.now() + 100;
         if(['poll','menu'].includes(job.payload.kind) && job.payload.dependsOn && this.store.outboxStatus(job.payload.dependsOn)!=='sent'){this.store.setStatus(job.id,'retired');continue;}
@@ -235,16 +240,13 @@ export class Transport {
               continue;
             }
           }
-          if(['ticket_message','ticket_close'].includes(job.payload.kind) && job.payload.threadId){
-            if(job.jid!==this.support?.forumId || !isPrivateTicketForum(await this.client.call('getChat',{chat_id:job.jid}))) {
+          const forum=job.payload.kind==='ticket_message' && job.payload.threadId ? job.jid :
+            job.payload.kind==='support_copy' ? (job.payload.from==='buyer'?job.jid:job.payload.sourceChat) : null;
+          if(forum){
+            if(forum!==this.support?.forumId || !isPrivateTicketForum(await this.client.call('getChat',{chat_id:forum}))) {
               this.store.setStatus(job.id,'uncertain');
               continue;
             }
-          }
-          if(job.payload.kind==='ticket_close'){
-            await this.client.call('closeForumTopic',{chat_id:job.jid,message_thread_id:job.payload.threadId});
-            this.store.setStatus(job.id,'sent');
-            continue;
           }
           if (job.payload.kind === 'delivery') {
             try { await this.api.delivery(job.payload.orderId,{mode:'start',part:job.payload.part}); }
@@ -253,7 +255,7 @@ export class Transport {
               continue;
             }
           }
-          const sent = job.payload.kind==='qris' && job.payload.menu ? await this.menus.create(job.jid,job.payload.menu,content.image) : job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience,job.payload.context.proofReason) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
+          const sent = job.payload.kind==='support_copy' ? await this.support.deliver(job) : job.payload.kind==='qris' && job.payload.menu ? await this.menus.create(job.jid,job.payload.menu,content.image) : job.payload.kind==='order_notice' ? await this.orderNavigation(job.jid,job.payload.text,job.payload.context.orderId,job.payload.context.audience,job.payload.context.proofReason) : ['poll','menu'].includes(job.payload.kind) ? await this.menus.create(job.jid,job.payload.menu) : await this.send(job.jid, content, job.payload.waId);
           if (!sent?.id) throw new Error('No Telegram message id');
           if(job.payload.kind==='qris' && job.payload.orderId)this.rememberPaymentCard('manual:qris:cards:'+job.payload.orderId,sent.id);
 
@@ -264,6 +266,11 @@ export class Transport {
             this.blockedUntil=Date.now()+error.retryAfter;
             if(job.payload.kind==='delivery')await this.api.delivery(job.payload.orderId,{mode:'defer',waId:job.payload.waId});
             this.store.setStatus(job.id,job.status);break;
+          }
+          if(job.payload.kind==='support_copy' && error.status===400){
+            this.store.setStatus(job.id,'blocked');
+            await this.support?.reportCopyFailure(job);
+            continue;
           }
           this.store.setStatus(job.id,error.blocked?'blocked':'uncertain');
           if(job.payload.kind==='delivery') {

@@ -5,7 +5,7 @@ export const buyerCommands = [
   {command:'menu',description:'Lihat katalog produk'},
   {command:'pesanan',description:'Lihat pesanan aktif'},
   {command:'chat',description:'Hubungi admin'},
-  {command:'tiket',description:'Lihat tiket klaim dan bantuan'},
+  {command:'akhirichat',description:'Jeda chat dengan admin'},
   {command:'done',description:'Lanjutkan pengiriman bukti pembayaran'},
   {command:'sudahbayar',description:'Periksa pembayaran AutoGoPay'},
   {command:'batal',description:'Batalkan pesanan sebelum pembayaran disetujui'},
@@ -30,6 +30,17 @@ export async function registerPublicCommands(client) {
 }
 export function registerAdminCommands(client,adminId) {
   return client.call('setMyCommands',{commands:adminCommands,scope:{type:'chat',chat_id:telegramId(adminId)}});
+}
+
+export function registerSupportCommands(client,forumId) {
+  return client.call('setMyCommands',{
+    scope:{type:'chat_administrators',chat_id:forumId},
+    commands:[
+      {command:'hubungi',description:'Buka chat pribadi buyer di topik ini'},
+      {command:'pesanan',description:'Lihat riwayat pesanan buyer di topik ini'},
+      {command:'catatan',description:'Tulis catatan internal di topik ini'},
+    ],
+  });
 }
 
 export const aiCommands = [

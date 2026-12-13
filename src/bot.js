@@ -1,12 +1,15 @@
+import { randomInt } from 'node:crypto';
+import { mainKeyboard, telegramId } from './telegram.js';
 import { AdminNavigation } from './admin/navigation.js';
 import { BuyerNavigation } from './buyer.js';
-import { SupportTickets, verifyTicketForum } from './tickets.js';
+import { registerSupportCommands } from './commands.js';
+import { isPrivateTicketForum, SupportTickets, ticketForumFromLink, verifyTicketForum } from './tickets.js';
 export { labels } from './buyer.js';
 export class StoreBot {
   constructor(api,transport,config,local,runtime=()=>({telegram:Boolean(transport.client)}),reportError=()=>{}) {
     this.api=api;this.transport=transport;this.config=config;this.local=local;
     this.admin=new AdminNavigation(api,transport,local,runtime,config,reportError);
-    this.admin.activateTicketForum=forumId=>this.activateTicketForum(forumId);
+    this.admin.configureSupportForum=link=>this.configureSupportForum(link);
     this.useTicketForum(config.ticketForumId || local.authGet('ticket:forum-id'));
     this.buyer=new BuyerNavigation(api,transport,config,local);
   }
@@ -15,10 +18,46 @@ export class StoreBot {
     this.transport.support=this.support;
   }
   async activateTicketForum(forumId) {
-    if(this.support && this.support.forumId!==forumId)throw Object.assign(new Error('Forum lain sudah dipakai untuk tiket.'),{code:'TICKET_SETUP'});
+    if(this.support && this.support.forumId!==forumId)throw Object.assign(new Error('Forum bantuan sudah aktif di grup lain.'),{code:'TICKET_SETUP'});
     await verifyTicketForum(this.transport.client,forumId);
+    await registerSupportCommands(this.transport.client,forumId);
     this.local.authSet('ticket:forum-id',forumId);
     if(!this.support)this.useTicketForum(forumId);
+  }
+  async configureSupportForum(link) {
+    const invite=ticketForumFromLink(link);
+    if(!invite)throw Object.assign(new Error('Tempel link undangan grup privat, misalnya https://t.me/+…'),{code:'TICKET_SETUP'});
+    const client=this.transport.client;
+    const known=new Set(this.local.authGet('support:known-forums') || []);
+    if(this.support)known.add(this.support.forumId);
+    const chats=await Promise.allSettled([...known].map(chat_id=>client.call('getChat',{chat_id},4000)));
+    const match=chats.find(result=>result.status==='fulfilled' && isPrivateTicketForum(result.value) &&
+      ticketForumFromLink(result.value.invite_link || '')===invite);
+    if(match){
+      await this.activateTicketForum(String(match.value.id));
+      return true;
+    }
+    const requestId=randomInt(1,2**31);
+    await client.call('sendMessage',{
+      chat_id:telegramId(this.config.adminId),
+      text:'Telegram belum memberikan ID dari link ini. Tekan Pilih Grup Bantuan, lalu pilih grup yang link undangannya baru kamu kirim.',
+      reply_markup:{resize_keyboard:true,one_time_keyboard:true,keyboard:[[{text:'Pilih Grup Bantuan',
+        request_chat:{request_id:requestId,chat_is_channel:false,chat_is_forum:true,chat_has_username:false,bot_is_member:true},
+      }]]},
+    });
+    this.local.authSet('support:forum-selection',{requestId,expiresAt:Date.now()+10*60_000});
+    return false;
+  }
+  async selectSupportForum(shared) {
+    const pending=this.local.authGet('support:forum-selection');
+    if(!pending || shared.request_id!==pending.requestId || pending.expiresAt<=Date.now())return;
+    const chatId=String(shared.chat_id);
+    if(!/^-100[1-9]\d*$/.test(chatId))return;
+    this.local.authSet('support:forum-selection',null);
+    let text='Forum bantuan aktif. Buyer bisa membuka klaim dari Pesanan saya.';
+    try { await this.activateTicketForum(chatId); }
+    catch(error) { text=error.code==='TICKET_SETUP'?error.message:'Forum belum bisa diperiksa. Pastikan bot adalah admin dengan izin Kelola Topik, lalu atur kembali dari Chat & Klaim.'; }
+    await this.transport.client.call('sendMessage',{chat_id:telegramId(this.config.adminId),text,reply_markup:mainKeyboard});
   }
   async menuChoice(record,index,message) {
     const m=record.menu;
@@ -51,7 +90,7 @@ export class StoreBot {
       owner.session.mode='admin';return this.admin.handle(message,owner);
     }
     if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
-    const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar','/tiket','/klaim','/lapor'].includes(command);
+    const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar','/tiket','/klaim','/lapor','/akhirichat'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);
     return this.buyer.handle({...message,customer:owner});
   }

@@ -36,13 +36,14 @@ export class BuyerNavigation {
     }
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
+    if(['/start','/menu','/done','/sudahbayar','/batal'].includes(command) || message.menuOption && message.menuOption.type!=='help')support?.setActive(c.buyer,false);
     const context = { buyer: c.buyer, orderId: c.order?.id || null, role: 'buyer', kind: 'relay', purpose: 'transaction' };
     const notice = value => say(value, this.config.adminId, context);
     const save = async state => { c.session = { ...state, mode:'buyer', ...(c.session.profile ? {profile:c.session.profile} : {}), ...(c.session.admin ? { admin:c.session.admin } : {}), buyerUiVersion: 5 }; await api.session(c.buyer, c.session); };
     const action = (name, extra = {}) => api.action(c.order.id, { action: name, key: `${event}:${name}`, actor: c.buyer, ...extra });
     const info = (value, title = 'MAZY STORE · INFO') => commands(renderMessage(title, [value]), [{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'},{label:'Hubungi admin',command:'/chat'}]);
     const requestProof = (notice='') => this.transport.requestProof(message.jid,c.order,{notice,sourceCard:message.menuCard});
-    const help = () => support ? support.list(c.buyer) : commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
+    const help = () => support ? support.openChat(c.buyer,message.profile?.username) : commands(helpMessage(this.adminUsername),[{label:'Katalog utama',command:'/menu'},{label:'Pesanan saya',command:'/pesanan'}]);
     const commands=async(question,entries,orderId=null)=>{
       const retired=c.order?.payment_method==='autogopay' && ['processing','completed','cancelled','refunded','refund_pending'].includes(c.order.status) && (orderId===c.order.id || message.boundOrderId===c.order.id || command==='/sudahbayar' || command==='/batal');
       const oldPhoto=retired && message.boundOrderId===c.order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
@@ -95,7 +96,7 @@ export class BuyerNavigation {
       const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto'
         ? claimMessage(c.order, Boolean(support))
         : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
-      return commands(content,[...(support?.orderOptions(c.order) || []),...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
+      return commands(content,[...(support?.orderOptions(c.order) || []),...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',buttonText:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
     };
     const options = async (title, sections, state, entries, image) => {
       await save({ ...state, options: entries });
@@ -200,9 +201,10 @@ export class BuyerNavigation {
     }
     if(support){
       const orderId=message.boundOrderId || c.order?.id;
-      if(['/tiket','/chat','/akhirichat'].includes(command))return support.list(c.buyer);
+      if(['/tiket','/chat'].includes(command))return help();
+      if(command==='/akhirichat')return support.endChat(c.buyer);
       if(command==='/klaim')return support.claim(c.buyer,orderId,message.profile?.username);
-      if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId) : support.chooseOrder(c.buyer);
+      if(command==='/lapor')return orderId ? support.startReport(c.buyer,orderId,message.profile?.username,event) : support.chooseOrder(c.buyer);
     }
     if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');
     if(command==='/start')await this.transport.keyboard(message.jid);
@@ -296,7 +298,6 @@ export class BuyerNavigation {
       return menu();
     }
     if (command.startsWith('/')) return info('Perintah tersedia:\n/menu: katalog\n/pesanan: status order\n/done: kirim bukti pembayaran\n/batal: batalkan sebelum pembayaran disetujui\n/setujui: setujui penawaran refund\n/chat: link Telegram admin');
-    if(!message.menuOption && !['quantity','quantity_custom'].includes(c.session.stage) && support?.hasOpen(c.buyer))return support.list(c.buyer);
     if (c.session.buyerUiVersion !== 5) return menu();
     if (option?.type === 'help') return help();
     if (option?.type === 'order') return active();

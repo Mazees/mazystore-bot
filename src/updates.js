@@ -10,6 +10,22 @@ export class TelegramUpdates {
     let callback=update.callback_query,message=callback?.message || update.message;
     // Acknowledgement must not hold the action behind a slow Telegram response.
     if(callback)void this.client.call('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+    if(update.my_chat_member){
+      const {chat,new_chat_member}=update.my_chat_member;
+      if(chat.type==='supergroup'){
+        const forums=new Set(this.local.authGet('support:known-forums') || []);
+        if(new_chat_member.status==='administrator')forums.add(String(chat.id));
+        else forums.delete(String(chat.id));
+        this.local.authSet('support:known-forums',[...forums]);
+      }
+      return;
+    }
+    if(message?.chat?.type==='private' && message.chat_shared && !callback){
+      if(message.from && !message.from.is_bot && identity(message.from.id)===this.config.adminId && String(message.chat.id)===String(message.from.id)){
+        return this.bot.selectSupportForum(message.chat_shared);
+      }
+      return;
+    }
     const ticketSetup=!callback && /^(?:group|supergroup)$/.test(message?.chat?.type || '') && message.text?.trim().match(/^\/aktifkantiket(?:@([A-Za-z0-9_]+))?$/i);
     if(ticketSetup && (!ticketSetup[1] || ticketSetup[1].toLowerCase()===this.client.me?.username?.toLowerCase()))return this.setupTicketForum(update);
     if(this.bot.support && String(message?.chat?.id)===this.bot.support.forumId){
@@ -19,7 +35,7 @@ export class TelegramUpdates {
       catch(error){
         this.report({code:error.code || 'TICKET_FORUM',status:error.status || 0});
         if(callback?.from && identity(callback.from.id)===this.config.adminId || !callback && message.from && identity(message.from.id)===this.config.adminId) {
-          await this.transport.send(this.bot.support.forumId,{threadId:message.message_thread_id,text:'Permintaan tiket belum dapat dipastikan. Periksa status sebelum mencoba lagi.'}).catch(()=>{});
+          await this.transport.send(this.bot.support.forumId,{threadId:message.message_thread_id,text:'Permintaan di topik bantuan belum dapat dipastikan. Periksa status sebelum mencoba lagi.'}).catch(()=>{});
         }
       }
       this.local.markSeen(key);
@@ -35,7 +51,9 @@ export class TelegramUpdates {
     const buyer=identity(user.id),seen='telegram:update:'+update.update_id;
     if(this.local.hasSeen(seen))return;
     const allowed = await this.joinChannel.check(update,buyer);
-    if (!allowed) { this.local.markSeen(seen); return; }
+    if (!allowed) {
+      this.local.markSeen(seen); return;
+    }
     update = allowed; callback = update.callback_query; message = callback?.message || update.message;
     let text=callback?'':message.text || message.caption || '';
     text=entries[text] || text.replace(/^\/(\w+)@[A-Za-z0-9_]+(?=\s|$)/,'/$1');
@@ -44,7 +62,7 @@ export class TelegramUpdates {
     if(photo)event.image=async()=>{if(Number(photo.file_size || 0)>this.config.maxImageBytes)throw new Error('Gambar terlalu besar. Maksimal 5 MB.');return photo.file_id;};
     if(!callback && message.document && buyer===this.config.adminId)event.document=()=>readStockFile({fileName:message.document.file_name,fileLength:message.document.file_size},async()=>Readable.from(await this.client.download(message.document,262144)));
     try {
-      if(this.bot.support && await this.bot.support.handleBuyer(update,buyer)){this.local.markSeen(seen);return;}
+      if(this.bot.support && await this.bot.support.handleBuyer(update,buyer,text)){this.local.markSeen(seen);return;}
       if(text==='/id'){await this.transport.send(buyer,{text:'ID Telegram: '+telegramId(buyer),plain:true});}
       else {
         if(/^\/start(?:\s|$)/.test(text)){
@@ -63,7 +81,7 @@ export class TelegramUpdates {
     const key='telegram:ticket-setup:'+update_id;
     if(this.local.hasSeen(key))return;
     const forumId=String(message.chat.id);
-    let text='Forum tiket aktif. Buyer sekarang bisa membuka klaim dari Pesanan saya.';
+    let text='Forum bantuan aktif. Buyer sekarang bisa membuka klaim dari Pesanan saya.';
     try {await this.bot.activateTicketForum(forumId);}
     catch(error){
       text=error.code==='TICKET_SETUP' ? error.message : 'Forum belum bisa diperiksa. Pastikan bot sudah menjadi admin dengan izin Kelola Topik.';

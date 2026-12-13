@@ -52,6 +52,22 @@ export class LocalStore {
     const inserted=this.db.prepare('INSERT OR IGNORE INTO outbox(id,jid,payload,status,wa_id,created) VALUES (?,?,?,?,?,?)').run(id, jid, this.encrypt(payload), status, waId, Date.now());
     if(inserted.changes)this.onEnqueue?.();
   }
+  appendSupportAlbum(id,jid,payload) {
+    const album=this.db.prepare('SELECT status,payload FROM outbox WHERE id=?').get(id);
+    if(!album) {
+      this.enqueue(id,jid,{...payload,album:true},'support-album');
+      return true;
+    }
+    const current=this.decrypt(album.payload);
+    if(album.status!=='support-album')return current.internal || current.ids.includes(payload.ids[0]);
+    if(current.ids.includes(payload.ids[0]))return true;
+    const merged={...current,ids:[...current.ids,...payload.ids].sort((a,b)=>a-b),internal:current.internal || payload.internal};
+    this.db.prepare('UPDATE outbox SET payload=?,created=? WHERE id=?').run(this.encrypt(merged),Date.now(),id);
+    return true;
+  }
+  releaseSupportAlbums() {
+    this.db.prepare("UPDATE outbox SET status='pending' WHERE status='support-album' AND created<=?").run(Date.now()-1500);
+  }
   next(status = 'pending') {
     const row = this.db.prepare('SELECT * FROM outbox WHERE status=? ORDER BY created,rowid LIMIT 1').get(status);
     return row ? { ...row, payload: this.decrypt(row.payload) } : null;
@@ -67,7 +83,7 @@ export class LocalStore {
   }
   uncertain() { return this.db.prepare("SELECT id,jid,created,status FROM outbox WHERE status='uncertain' ORDER BY created,id").all(); }
   outboxSummary() {
-    return this.db.prepare("SELECT COALESCE(SUM(status IN ('pending','broadcast','mapping','sending')),0) AS pending,COALESCE(SUM(status='uncertain'),0) AS uncertain FROM outbox").get();
+    return this.db.prepare("SELECT COALESCE(SUM(status IN ('pending','broadcast','mapping','sending','support-album')),0) AS pending,COALESCE(SUM(status='uncertain'),0) AS uncertain FROM outbox").get();
   }
   broadcastSummary() {
     return this.db.prepare("SELECT COALESCE(SUM(status='broadcast'),0) AS pending,COALESCE(SUM(status='sent'),0) AS sent,COALESCE(SUM(status='uncertain'),0) AS uncertain FROM outbox WHERE id LIKE 'broadcast:%'").get();

@@ -52,13 +52,17 @@ Order manual menjadi Diproses dan menampilkan tombol CLAIM ke akun Telegram prib
 
 Order otomatis mengalokasikan stok saat checkout, mengirim satu unit per pesan, dan menjadi Selesai setelah semua kiriman berhasil dicatat. Barang tidak dikirim ulang otomatis ketika hasil kiriman meragukan. Periksa chat buyer sebelum menandai pesanan selesai atau memulai refund. Telegram tidak menyediakan kunci idempotensi pengiriman; timeout setelah kirim dapat berarti pesan sudah sampai.
 
-## Tiket klaim dan bantuan
+## Chat dan Klaim
 
-Untuk mengaktifkan tiket, buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot izin **Kelola Topik** sebagai admin. Salin tautan salah satu pesan dari grup tersebut, lalu tempel di **Admin → Tiket & Klaim → Atur Link Forum**. Tautannya berbentuk `https://t.me/c/1234567890/15`. Bot juga menerima ID forum berawalan `-100`. `TICKET_FORUM_ID` di `.env` dapat digunakan untuk menentukan forum saat bot dimulai. Setelah forum aktif, buka ulang **Pesanan saya** untuk melihat tombol klaim terbaru pada pesanan yang sebelumnya sudah dibuat.
+Buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot izin **Kelola Topik** sebagai admin. Salin link undangan grup dari profil grup, lalu tempel di **Admin → Chat & Klaim → Atur Forum Bantuan**. Jika Telegram meminta konfirmasi, tekan **Pilih Grup Bantuan** dan pilih grup tersebut. Pengaturan forum yang sudah aktif dan variabel `TICKET_FORUM_ID` tetap bisa dipakai.
 
-Buyer menekan **Klaim Pesanan** setelah pembayaran pesanan manual disetujui, atau menekan **Laporkan Masalah** dan mengirim teks atau foto. Menu **Hubungi admin** dan `/tiket` membuka **Tiket Saya**, termasuk bantuan umum serta pilihan untuk melaporkan pesanan lama. Satu klaim dibuat per pesanan. Setiap pesanan bisa memiliki satu laporan aktif pada satu waktu. Balasan admin langsung muncul di chat buyer dengan tombol **Balas Tiket**. Buyer membuka **Tiket Saya** untuk memeriksa status atau delapan pesan terakhir.
+Setiap buyer memakai satu topik **Chat - @username**, dengan ID Telegram sebagai cadangan. Topik dibuat saat buyer memilih **Hubungi Admin**, **Laporkan Masalah**, atau **Klaim Pesanan**. Bot memakai salah satu topik lama buyer jika tersedia. Pesan lama tetap berada di topik asalnya.
 
-Setiap tiket membuat topik **Claim - @username** atau **Chat - @username** di forum. ID Telegram dipakai jika buyer tidak punya username. Pesan pembuka menampilkan nomor tiket dan rincian pesanan. Hanya akun `ADMIN_TELEGRAM_ID` yang bisa menggunakan **Balas Buyer** dan **Tandai Selesai**. Gunakan identitas akun admin saat membalas. Obrolan biasa di forum menjadi catatan internal. Menyelesaikan tiket klaim juga menandai pesanan manual selesai. Data tiket dan antreannya disimpan dalam SQLite terenkripsi di `TELEGRAM_DATA_DIR`.
+Buyer bisa melanjutkan chat di bot. Untuk membalas pesan tertentu, gunakan Reply Telegram atau tombol **Balas**. Bot menghapus pesan sementara dari tombol **Balas** setelah jawaban masuk antrean. Gunakan `/akhirichat` atau buka katalog untuk menjeda chat. Teks dan media dikirim melalui fitur salin pesan Telegram.
+
+Admin membalas dengan mengetik langsung di topik buyer menggunakan akun yang disetel sebagai `ADMIN_TELEGRAM_ID`. Awali pesan atau caption album dengan `/catatan` untuk catatan internal. Di daftar command grup, `/hubungi` membuka chat Telegram langsung ke buyer dan `/pesanan` menampilkan riwayat pesanannya.
+
+Klaim manual membuat kartu untuk pesanan tersebut dengan tombol **Tandai Pesanan Selesai** dan, untuk pesanan yang memenuhi syarat, **Tawarkan Refund**. Refund mengikuti persetujuan buyer. Topik tetap bisa dipakai setelah pesanan selesai.
 
 Referensi tombol disimpan terenkripsi tanpa kedaluwarsa. Setiap klik memeriksa pemilik, chat, pesan, status, dan versi data. Klik ganda tidak menggandakan transaksi. Shortcut reply `/setujui`, `/selesai`, `/tolakbukti alasan`, `/batal alasan`, dan `/refund alasan` tersedia pada notifikasi order Telegram. Pesan WA lama tidak menjadi tombol Telegram.
 
