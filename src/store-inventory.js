@@ -57,13 +57,13 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
   }
   if (resource === 'deliveries') {
     if (method === 'GET') {
-      if (!id) return { orders: (await db.prepare("SELECT * FROM orders WHERE delivery_mode='auto' AND status='processing' AND buyer LIKE 'tg:%' ORDER BY created_at").all()).results };
+      if (!id) return { orders: (await db.prepare("SELECT * FROM orders WHERE (delivery_mode='auto' OR supplier_id IS NOT NULL) AND status='processing' AND buyer LIKE 'tg:%' ORDER BY created_at").all()).results };
       return { parts: (await sql(db,'SELECT * FROM deliveries WHERE order_id=? ORDER BY part',id).all()).results };
     }
     if (method !== 'POST' || !id) fail(405,'Metode tidak tersedia.');
     const data = await bodyOf(request,1300000);
     const order = await sql(db,'SELECT * FROM orders WHERE id=?',id).first();
-    if (!order || !order.buyer.startsWith('tg:') || order.delivery_mode !== 'auto') fail(409,'Order bukan penyerahan otomatis.');
+    if (!order || !order.buyer.startsWith('tg:') || order.delivery_mode !== 'auto' && !order.supplier_id) fail(409,'Order bukan penyerahan otomatis.');
     if (data.mode === 'prepare') {
       if (order.status !== 'processing') fail(409,'Order tidak sedang diproses.');
       if (!Array.isArray(data.parts) || data.parts.length !== order.quantity || !data.parts.every(p => encrypted(p.payload) && /^[A-Za-z0-9]{10,100}$/.test(p.waId))) fail(400,'Bagian pengiriman tidak valid.');
@@ -93,7 +93,10 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
     if (data.mode === 'finish') {
       const key = `autodelivery:${id}`;
       const result = await db.batch([
-        sql(db,"UPDATE orders SET status='completed',updated_at=CURRENT_TIMESTAMP,version=version+1,last_action_key=? WHERE id=? AND status='processing' AND (SELECT COUNT(*) FROM deliveries WHERE order_id=?)=quantity AND NOT EXISTS(SELECT 1 FROM deliveries WHERE order_id=? AND state NOT IN ('sent','received'))",key,id,id,id),
+        sql(db,`UPDATE orders SET status='completed',updated_at=CURRENT_TIMESTAMP,version=version+1,last_action_key=? WHERE id=? AND status='processing'
+          AND (supplier_id IS NULL OR supplier_state='delivered')
+          AND (SELECT COUNT(*) FROM deliveries WHERE order_id=?)=CASE WHEN supplier_id IS NULL THEN quantity ELSE 1 END
+          AND NOT EXISTS(SELECT 1 FROM deliveries WHERE order_id=? AND state NOT IN ('sent','received'))`,key,id,id,id),
         sql(db,"INSERT OR IGNORE INTO order_actions(action_key,order_id,action,actor) SELECT ?,?,'auto_complete','bot' WHERE EXISTS(SELECT 1 FROM orders WHERE id=? AND last_action_key=?)",key,id,id,key),
       ]);
       return { completed: Boolean(result[0].meta.changes), order: await sql(db,'SELECT * FROM orders WHERE id=?',id).first() };

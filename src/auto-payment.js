@@ -73,7 +73,7 @@ export class AutoPayment {
     if(!result[0].meta.changes)return this.applyAfterExpiry(p,state);
     if(state!=='settlement')return;
     const order=await this.api.order(p.order_id);
-    if(order.delivery_mode==='auto')this.api.onDelivery?.();
+    if(order.delivery_mode==='auto' || order.supplier_id)this.api.onDelivery?.();
     const context={buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'};
     const paid=renderMessage('MAZY STORE · PEMBAYARAN BERHASIL',[orderDetails(order),'Pembayaran QRIS terverifikasi oleh AutoGoPay.']);
     await this.transport.text(this.config.adminId,paid,key+':admin',{...context,audience:'admin'});

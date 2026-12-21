@@ -92,9 +92,9 @@ export class BuyerNavigation {
       if(expiredPayment(c.order))return expiredStatus();
       if(needsProof(c.order))return requestProof();
       if(c.order.status==='awaiting_payment')return showPayment(c.order);
-      const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto'
+      const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto' && !c.order.supplier_id
         ? claimMessage(c.order, Boolean(support))
-        : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
+        : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : c.order.supplier_state==='attention' || c.order.supplier_state==='uncertain' ? 'Pesanan sedang diperiksa admin. Gunakan /chat kalau perlu bantuan.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
       return commands(content,[...(support?.orderOptions(c.order) || []),...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',buttonText:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
     };
     const options = async (title, sections, state, entries, image) => {
@@ -167,7 +167,13 @@ export class BuyerNavigation {
       const limit=Math.min(this.config.maxQuantity,available(v));
       if(!Number.isSafeInteger(state.quantity) || state.quantity<1 || state.quantity>limit)return quantity(state,'Stok atau batas jumlah berubah. Periksa kembali jumlah pesanan.');
       if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
-      const order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')});
+      let order;
+      try {
+        order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')},v);
+      } catch(error) {
+        if (error.code==='SUPPLIER_UNAVAILABLE') return quantity(state,error.message);
+        throw error;
+      }
       await showPayment(order);
       await save({stage:'ordered'});
     };

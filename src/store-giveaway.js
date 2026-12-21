@@ -26,7 +26,7 @@ export async function giveawayRoute(db, {id, sub, method, params, input, ensureC
     const token=crypto.randomUUID().replaceAll('-','');
     await sql(`INSERT INTO giveaways(id,request_key,variant_id,product,variant,delivery_mode,recipient)
       SELECT ?,?,v.id,c.name,v.name,v.delivery_mode,? FROM variants v JOIN categories c ON c.id=v.category_id
-      WHERE v.id=? AND c.deleted=0 AND v.archived=0 ON CONFLICT(request_key) DO NOTHING`,token,data.key,data.recipient,data.variantId).run();
+      WHERE v.id=? AND c.deleted=0 AND v.archived=0 AND v.supplier_id IS NULL ON CONFLICT(request_key) DO NOTHING`,token,data.key,data.recipient,data.variantId).run();
     const row=await sql(giftQuery+' WHERE g.request_key=?',data.key).first();
     if (!row || row.variant_id!==data.variantId || row.recipient!==data.recipient) fail(409,'Varian atau permintaan Giveaway berubah. Pilih ulang dari katalog.');
     return row;
@@ -56,6 +56,9 @@ export async function giveawayRoute(db, {id, sub, method, params, input, ensureC
     if (row.state==='claimed') fail(409,'Giveaway ini sudah diklaim.');
     if (row.state==='revoked') fail(409,'Link Giveaway ini sudah dicabut.');
     if (row.state==='expired') fail(409,'Link Giveaway ini sudah kedaluwarsa.');
+    if (await sql('SELECT id FROM variants WHERE id=? AND supplier_id IS NOT NULL',row.variant_id).first()) {
+      fail(409,'Varian supplier belum mendukung Giveaway.');
+    }
     return {product:row.product,variant:row.variant,deliveryMode:row.delivery_mode,expiresAt:row.expires_at};
   };
   const preview=await eligibility();
@@ -71,7 +74,7 @@ export async function giveawayRoute(db, {id, sub, method, params, input, ensureC
       FROM giveaways g JOIN variants v ON v.id=g.variant_id JOIN categories c ON c.id=v.category_id
       WHERE g.id=? AND (g.recipient IS NULL OR g.recipient=?) AND g.revoked_at IS NULL AND g.expires_at>CURRENT_TIMESTAMP
       AND NOT EXISTS(SELECT 1 FROM orders WHERE giveaway_id=g.id)
-      AND c.deleted=0 AND v.archived=0 AND v.delivery_mode=g.delivery_mode AND (v.delivery_mode='auto' OR v.ready=1)`,
+      AND c.deleted=0 AND v.archived=0 AND v.supplier_id IS NULL AND v.delivery_mode=g.delivery_mode AND (v.delivery_mode='auto' OR v.ready=1)`,
     orderId,key,buyer,id,buyer).run();
   } catch (error) {
     const status=await eligibility();

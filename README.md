@@ -137,3 +137,58 @@ Rollback kode WhatsApp tersedia pada branch cadangan pengguna, dengan konfiguras
 ## AutoGoPay (GoPay Merchant)
 
 Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and remove any previously configured AutoGoPay callback. Admin → Pengaturan → AutoGoPay toggles the method for new orders only (default OFF). Buyers press Sudah Bayar (or /sudahbayar) to check their own saved transaction through POST /qris/status. No webhook or scheduled payment polling is required. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.
+
+### Supplier API
+
+Terapkan migrasi D1 `worker/migrations/0010_suppliers.sql` melalui alur migrasi yang dipakai untuk database bot sebelum menjalankan versi ini. Gunakan satu profil per saldo deposit supplier. Profil disimpan terenkripsi di D1 dengan `DATA_KEY`.
+
+Di Telegram, buka **Admin → Pengaturan → Supplier API → Tambah supplier**. Kirim JSON yang sudah disesuaikan dengan API supplier. Berikut contoh untuk API JSON dengan saldo, harga dan biaya dalam rupiah bulat.
+
+```json
+{
+  "name": "Supplier Contoh",
+  "baseUrl": "https://supplier.example.com",
+  "authHeader": "Authorization",
+  "authPrefix": "Bearer ",
+  "apiKey": "ISI_DI_CHAT_ADMIN",
+  "orderFee": 0,
+  "balance": { "method": "GET", "path": "/wallet", "amount": "data.balance" },
+  "catalog": {
+    "method": "GET",
+    "path": "/products",
+    "items": "data.items",
+    "sku": "code",
+    "name": "name",
+    "price": "unit_price",
+    "stock": "available_units"
+  },
+  "purchase": {
+    "method": "POST",
+    "path": "/orders",
+    "body": { "sku": "{{sku}}", "qty": "{{quantity}}", "reference": "{{reference}}" },
+    "state": "data.state",
+    "id": "data.order_id",
+    "delivery": "data.items",
+    "success": "done",
+    "pending": "pending",
+    "failed": "failed"
+  },
+  "status": {
+    "method": "GET",
+    "path": "/orders/status?reference={{reference}}",
+    "state": "data.state",
+    "id": "data.order_id",
+    "delivery": "data.items",
+    "success": "done",
+    "pending": "pending",
+    "failed": "failed"
+  }
+}
+```
+
+- Gunakan **Cek saldo** untuk melihat saldo deposit, cadangan Mazy, dan sisa yang tersedia. `balance.amount` harus menunjuk saldo yang bisa dibelanjakan. Masukkan `unitFee` pada pemetaan katalog jika API menampilkan biaya tambahan per unit. Gunakan `orderFee` untuk biaya tetap per transaksi.
+- Buka detail varian manual, tekan **Hubungkan supplier**, pilih profil, lalu kirim SKU dan batas modal rata-rata per unit pada dua baris. Checkout tetap memakai harga jual Mazy. Catatan katalog **Ready** berarti varian aktif, sedangkan stok dan saldo upstream diperiksa setiap checkout.
+- Path boleh memakai query string. Nilai dinamis di path akan di-encode dan nilai `{{quantity}}` di body JSON dikirim sebagai angka. `{{apiKey}}` juga tersedia di body JSON untuk supplier yang meminta key di payload.
+- API pembelian harus menerima referensi Mazy dan API status harus bisa mencari referensi yang sama meski ID transaksi supplier belum diketahui. Petakan `failed` hanya ke status gagal final tanpa pemenuhan. Respons tidak ditemukan atau timeout tetap diperiksa lewat endpoint status dan tidak memicu pembelian ulang.
+- Pemetaan `delivery` harus menghasilkan teks atau array teks berisi semua barang untuk pesanan itu, maksimal 3.400 karakter setelah digabung. Bot mengirimkannya hanya ke chat buyer setelah pembayaran terverifikasi.
+- Versi ini mendukung endpoint JSON HTTPS dengan autentikasi statis dan empat operasi di atas. Untuk API signing, login dinamis, respons non-JSON atau checkout bertahap, hubungkan API perantara yang menerjemahkannya ke kontrak ini. Giveaway memakai varian manual atau stok lokal.

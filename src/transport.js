@@ -128,7 +128,7 @@ export class Transport {
     const admin=audience==='admin' || !audience && jid===this.config.adminId;
     const order=await this.api.order(orderId);
     if(!admin && isClaimMessage(text)) {
-      text=order.status==='processing' && order.delivery_mode==='manual' ? claimMessage(order,Boolean(this.support)) :
+      text=order.status==='processing' && order.delivery_mode==='manual' && !order.supplier_id ? claimMessage(order,Boolean(this.support)) :
         renderMessage('MAZY STORE · PESANAN',['ID Pesanan: '+order.id+'\nStatus: '+orderStatus(order)]);
     }
     if(!admin && needsProof(order)){

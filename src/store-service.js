@@ -83,6 +83,7 @@ export async function storeRequest(db, pathName, method, body) {
     if (id === 'orders') {
       const filters = {
         all: '1=1', review: "status='review'", processing: "status='processing'",
+        supplier_attention: "status='processing' AND supplier_state IN ('attention','uncertain')",
         cancellation: "cancel_requested=1 AND status NOT IN ('completed','cancelled','refunded')",
         refund: "status='refund_pending'", awaiting_payment: "status='awaiting_payment'",
         awaiting_proof: "status='awaiting_proof'", completed: "status='completed'",
@@ -182,6 +183,7 @@ export async function storeRequest(db, pathName, method, body) {
     };
     if (v.mode === 'delivery') {
       if (!['manual','auto'].includes(v.deliveryMode)) fail(400,'Mode penyerahan tidak valid.');
+      if (current.supplier_id) fail(409,'Lepaskan supplier sebelum mengubah penyerahan.');
       await update('delivery_mode=?',v.deliveryMode);
     } else if (v.mode === 'price') {
       if (!Number.isSafeInteger(v.price) || v.price < 1 || v.price > 9999999999) fail(400, 'Harga tidak valid.');
@@ -220,11 +222,22 @@ export async function storeRequest(db, pathName, method, body) {
         return previous;
       }
       const orderId = `MZ-${(await hash(data.key)).slice(0, 16).toUpperCase()}`;
+      const quote=data.supplierQuote;
       try {
-        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode,payment_method)
-          SELECT ?,?,?,v.id,c.name,v.name,v.terms,v.price,?,v.price * ?,'awaiting_payment',?,v.delivery_mode,CASE WHEN (SELECT enabled FROM payment_settings WHERE id=1)=1 THEN 'autogopay' ELSE 'manual' END
-          FROM variants v JOIN categories c ON c.id=v.category_id WHERE v.id=? AND c.deleted=0 AND (v.delivery_mode='auto' OR v.ready=1) AND v.archived=0 AND v.price=? AND v.terms=? AND (? IS NULL OR v.delivery_mode=?)`,
-        orderId, data.key, data.buyer, data.quantity, data.quantity, data.qrisVersion, data.variantId, data.expectedPrice, data.expectedTerms, data.expectedDeliveryMode || null, data.expectedDeliveryMode || null).run();
+        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode,payment_method,supplier_id,supplier_sku,supplier_cost,supplier_state)
+          SELECT ?,?,?,v.id,c.name,v.name,v.terms,v.price,?,v.price * ?,'awaiting_payment',?,v.delivery_mode,CASE WHEN (SELECT enabled FROM payment_settings WHERE id=1)=1 THEN 'autogopay' ELSE 'manual' END,
+          v.supplier_id,v.supplier_sku,?,CASE WHEN v.supplier_id IS NOT NULL THEN 'reserved' END
+          FROM variants v JOIN categories c ON c.id=v.category_id WHERE v.id=? AND c.deleted=0 AND (v.delivery_mode='auto' OR v.ready=1) AND v.archived=0 AND v.price=? AND v.terms=? AND (? IS NULL OR v.delivery_mode=?)
+          AND v.supplier_id IS ?
+          AND (v.supplier_id IS NULL OR (
+            v.supplier_sku=? AND ?>=0 AND ? <= v.supplier_max_cost * ?
+            AND EXISTS(SELECT 1 FROM supplier_profiles WHERE id=v.supplier_id AND revision=?)
+            AND ? >= ? + COALESCE((SELECT SUM(supplier_cost) FROM orders WHERE supplier_id=v.supplier_id
+              AND supplier_state IN ('reserved','sending','checking','uncertain') AND status NOT IN ('cancelled','completed','refunded')),0)
+          ))`,
+        orderId, data.key, data.buyer, data.quantity, data.quantity, data.qrisVersion,quote?.cost ?? null,
+        data.variantId, data.expectedPrice, data.expectedTerms, data.expectedDeliveryMode || null, data.expectedDeliveryMode || null,
+        quote?.id ?? null,quote?.sku ?? null,quote?.cost ?? null,quote?.cost ?? null,data.quantity,quote?.revision ?? null,quote?.balance ?? null,quote?.cost ?? null).run();
       } catch (error) {
         const retry = await sql(db, 'SELECT * FROM orders WHERE request_key=?', data.key).first();
         if (retry) return retry;
@@ -233,6 +246,7 @@ export async function storeRequest(db, pathName, method, body) {
         throw error;
       }
       const result = await sql(db, 'SELECT * FROM orders WHERE id=?', orderId).first();
+      if (!result && quote) fail(409,'Varian sementara belum bisa dipesan. Coba lagi nanti atau pilih varian lain.','SUPPLIER_UNAVAILABLE');
       if (!result) fail(409, 'Varian, harga, atau deskripsi berubah. Buka /menu dan periksa ulang.');
       return result;
     }
@@ -278,6 +292,9 @@ export async function storeRequest(db, pathName, method, body) {
       if (data.action === 'accept_refund' && order.refund_accepted) fail(409, 'Refund sudah disetujui buyer.');
       if (data.action === 'refund_complete' && !order.refund_accepted) fail(409, 'Tunggu persetujuan refund dari buyer sebelum mengembalikan uang.');
       if (data.action === 'approve' && order.cancel_requested) fail(409, 'Selesaikan permintaan pembatalan terlebih dahulu.');
+      if (['complete','refund'].includes(data.action) && order.supplier_id && order.supplier_state!=='attention') {
+        fail(409,'Periksa hasil supplier dan pengiriman sebelum menyelesaikan pesanan atau menawarkan refund.');
+      }
       if (['reject_proof','refund'].includes(data.action) || (admin && data.action === 'cancel')) {
         if (!text(data.reason)) fail(400, 'Alasan wajib diisi.');
       }

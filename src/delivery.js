@@ -17,6 +17,13 @@ export class AutoDelivery {
         if(!order.buyer.startsWith('tg:'))continue;
         try {
         let {parts}=await this.api.deliveryParts(order.id);
+        if (!parts.length && order.supplier_id) {
+          await this.api.suppliers.prepare(order,(item,message)=>this.transport.text(this.config.adminId,
+            renderMessage('ADMIN · SUPPLIER API',[`ID: ${item.id}`,message]),
+            `supplier:${item.id}:${message}`,{buyer:item.buyer,orderId:item.id,role:'admin',kind:'relay',purpose:'transaction'}));
+          ({parts}=await this.api.deliveryParts(order.id));
+          if (!parts.length) continue;
+        }
         if(!parts.length) {
           const {items}=await this.api.orderStock(order.id);
           if(items.length!==order.quantity)throw Error('Alokasi stok tidak lengkap.');

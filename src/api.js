@@ -1,5 +1,6 @@
 import { D1Rest } from './d1.js';
 import { storeRequest } from './store-service.js';
+import { Suppliers } from './suppliers.js';
 
 
 export class ApiError extends Error {
@@ -9,7 +10,7 @@ export class ApiError extends Error {
 }
 
 export class StoreApi {
-  constructor(config) { this.db = new D1Rest(config); }
+  constructor(config) { this.db = new D1Rest(config); this.suppliers=new Suppliers(this.db,config.dataKey); }
   async call(path, method = 'GET', body) {
     const idempotent = method === 'GET' || method === 'POST' && (/^\/giveaways\/[a-f0-9]{32}\/(claim|revoke)$/.test(path) ||
       typeof body?.key === 'string' && (['/orders','/categories','/stock','/giveaways'].includes(path) || /^\/orders\/[^/]+\/actions$/.test(path)));
@@ -23,7 +24,7 @@ export class StoreApi {
         }
         if (error.code?.startsWith('API_') && error.code !== 'API_SQL') throw error;
         if (error.code === 'API_SQL') throw new ApiError(error.status >= 500 ? error.status : 503, 'Query D1 gagal. Periksa status pesanan sebelum mengulang.');
-        throw new ApiError(error.status || 503, error.status ? error.message : 'Layanan D1 bermasalah. Periksa status pesanan sebelum mengulang.');
+        throw new ApiError(error.status || 503, error.status ? error.message : 'Layanan D1 bermasalah. Periksa status pesanan sebelum mengulang.',error.code);
       }
     }
   }
@@ -49,12 +50,18 @@ export class StoreApi {
     return result.order;
   }
   session(buyer, state) { return this.call(`/customers/${encodeURIComponent(buyer)}/session`, 'PUT', state); }
-  createOrder(data) { return this.call('/orders', 'POST', data); }
+  async createOrder(data,variant) {
+    if (!variant?.supplier_id) return this.call('/orders','POST',data);
+    const previous=await this.db.prepare('SELECT * FROM orders WHERE request_key=? AND buyer=?').bind(data.key,data.buyer).first();
+    if (previous) return previous;
+    const quote=await this.suppliers.quote(variant,data.quantity);
+    return this.call('/orders','POST',{...data,supplierQuote:quote});
+  }
   order(id) { return this.call(`/orders/${encodeURIComponent(id)}`); }
   orders() { return this.call('/orders'); }
   async action(id, data) {
     const order = await this.call(`/orders/${encodeURIComponent(id)}/actions`, 'POST', data);
-    if (data.action === 'approve' && order.delivery_mode === 'auto' && order.status === 'processing') this.onDelivery?.();
+    if (data.action === 'approve' && (order.delivery_mode === 'auto' || order.supplier_id) && order.status === 'processing') this.onDelivery?.();
     return order;
   }
   variant(data) { return this.call('/variants', 'POST', data); }
