@@ -63,6 +63,17 @@ export class BuyerNavigation {
           {label:'Batalkan pesanan',command:'/batal'},...(support?.orderOptions(order) || []),{label:'Hubungi admin',command:'/chat'}]};
     };
     const paymentNavigation=o=>this.menus.create(message.jid,paymentMenu(o));
+    const cancellingStatus = async () => {
+      const order=c.order;
+      const oldQr=message.boundOrderId===order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
+      await this.transport.retirePaymentCards(message.jid,order,oldQr);
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'command',banner:false,orderId:order.id,version:order.version,
+        edit:oldQr?undefined:message.menuCard,question:renderMessage('MAZY STORE · PEMBAYARAN',[
+          'ID Pesanan: '+order.id+'\nStatus: Pembatalan sedang diproses',
+          'Jangan bayar QRIS lama. Bot akan cek ulang ke AutoGoPay. Kalau dana sudah terpotong, hubungi admin.',
+        ]),
+        options:[{label:'Cek pembatalan',buttonText:'Cek pembatalan',command:'/batal'},{label:'Hubungi admin',buttonText:'Hubungi admin',command:'/chat'}]});
+    };
     const expiredStatus = async () => {
       const order=c.order;
       const oldQr=message.boundOrderId===order.id && message.menuCard?.kind==='photo' ? message.menuCard : undefined;
@@ -83,6 +94,10 @@ export class BuyerNavigation {
         c.order=order;
         return expiredStatus();
       }
+      if(result==='cancelling'){
+        c.order=await api.order(order.id);
+        return c.order.status==='awaiting_payment' ? cancellingStatus() : active();
+      }
       return result;
     };
     const active = async () => {
@@ -94,6 +109,7 @@ export class BuyerNavigation {
       if (c.order.giveaway_id) return this.giveaway.orderCard(message,c.order);
       if(expiredPayment(c.order))return expiredStatus();
       if(needsProof(c.order))return requestProof();
+      if(c.order.status==='awaiting_payment' && c.order.payment_method==='autogopay' && c.order.cancel_requested)return cancellingStatus();
       if(c.order.status==='awaiting_payment')return showPayment(c.order);
       const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto' && !c.order.supplier_id
         ? claimMessage(c.order, Boolean(support))
@@ -261,9 +277,7 @@ export class BuyerNavigation {
         const automatic = c.order.payment_method==='autogopay';
         const updated = automatic ? await this.transport.autoPayment.cancel(c.order,{action:'cancel',actor:c.buyer,key:event+':cancel',expectedVersion:c.order.version}) : await action('cancel');
         c.order = updated;
-        if(updated.status!=='cancelled')return updated.status==='awaiting_payment'
-          ? info('Pembatalan belum dikonfirmasi. Periksa /pesanan.')
-          : active();
+        if(updated.status!=='cancelled')return updated.status==='awaiting_payment' && updated.cancel_requested ? cancellingStatus() : active();
         await save({ stage: 'menu' });
         const cancelled = 'Pesanan dibatalkan. Jika sudah terlanjur membayar, ketik /chat dan kirim bukti langsung ke admin.';
         return automatic ? info(cancelled) : this.transport.proofResult(message.jid,updated.id,cancelled);
@@ -292,6 +306,7 @@ export class BuyerNavigation {
         return active();
       }
       if(expiredPayment(c.order))return expiredStatus();
+      if(c.order.cancel_requested)return cancellingStatus();
       const notice=result==='pending'?'Pembayaran belum terdeteksi. Jika sudah membayar, coba kembali beberapa saat lagi. Jangan bayar ulang.':result==='cooldown'?'Tunggu minimal 5 detik sebelum mengecek kembali.':'Pembayaran belum dapat diverifikasi. Coba lagi atau hubungi admin. Jangan bayar ulang.';
       return this.menus.create(message.jid,{...paymentMenu(c.order),question:renderMessage('MAZY STORE · PEMBAYARAN',[orderText(c.order),paymentDeadlineText(c.order),notice]),edit:message.menuCard});
     }

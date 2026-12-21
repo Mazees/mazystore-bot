@@ -160,9 +160,11 @@ export class Transport {
     const deadline=paymentDeadline(order);
     if(Date.now()>=deadline)return 'expired';
     if(order.payment_method==='autogopay'){
+      if(order.cancel_requested)return 'cancelling';
       const p=await this.autoPayment.generate(order);
       const current=await this.api.order(order.id);
       if(current.status!=='awaiting_payment')return this.send(jid,{text:'Status pesanan berubah. Gunakan /pesanan.'});
+      if(current.cancel_requested)return 'cancelling';
       const image=await renderQris(p.qr_string);
       if(Date.now()>=deadline)return 'expired';
       const sent=await this.menus.create(jid,menu,image);
@@ -179,7 +181,8 @@ export class Transport {
     this.store.authSet(key,[...new Set([...ids,id])].slice(-30));
   }
   async retirePaymentCards(jid,order,sourceCard){
-    if(order.buyer!==jid || order.status==='awaiting_payment' && Date.now()<paymentDeadline(order))return;
+    const cancelling=order.payment_method==='autogopay' && order.status==='awaiting_payment' && order.cancel_requested;
+    if(order.buyer!==jid || !cancelling && order.status==='awaiting_payment' && Date.now()<paymentDeadline(order))return;
     const key=(order.payment_method==='autogopay'?'autogopay:cards:':'manual:qris:cards:')+order.id;
     const ids=new Set(this.store.authGet(key) || []);
     if(sourceCard?.kind==='photo' && sourceCard.id)ids.add(String(sourceCard.id));
@@ -188,7 +191,8 @@ export class Transport {
       try{await this.client.call('deleteMessage',{chat_id:telegramId(jid),message_id:Number(id)});}
       catch{
         // Telegram may refuse deletion of older messages. Remove payment buttons and mark the card obsolete.
-        try{await this.client.call('editMessageCaption',{chat_id:telegramId(jid),message_id:Number(id),caption:'QRIS tidak berlaku lagi. Gunakan kartu status pesanan terbaru.',reply_markup:{inline_keyboard:[]}});}
+        try{await this.client.call('editMessageCaption',{chat_id:telegramId(jid),message_id:Number(id),
+          caption:cancelling?'Pembatalan QRIS sedang diproses. Jangan bayar kode ini.':'QRIS tidak berlaku lagi. Gunakan kartu status pesanan terbaru.',reply_markup:{inline_keyboard:[]}});}
         catch{remaining.push(id);}
       }
     }

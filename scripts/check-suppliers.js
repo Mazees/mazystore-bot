@@ -9,6 +9,8 @@ import { supplierExampleProfile, supplierFields } from '../src/admin/supplier-wo
 
 import { supplierPrices, listedPrice } from '../src/catalog-prices.js';
 import { StoreApi } from '../src/api.js';
+import { AutoPayment } from '../src/auto-payment.js';
+import { PaymentExpiry } from '../src/payment-expiry.js';
 import { supplierFieldHelp } from '../src/admin/supplier-help.js';
 
 assert.doesNotThrow(()=>profileFrom(JSON.stringify(supplierExampleProfile)));
@@ -279,5 +281,50 @@ const chained=new Suppliers(db,key,async (profile,step,params)=>{
 assert.equal(await chained.readBalance(tokenProfile),45000);
 assert.deepEqual(reads,['/session','/account','/wallet']);
 assert.throws(()=>profileFrom(JSON.stringify({...nested,purchase:{...nested.purchase,body:{...nested.purchase.body,sku:'{{vars.token}}'}}})),/payload tetap sama/);
-console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, nested profiles, chained requests, and local orders passed.');
+sqlite.exec('UPDATE payment_settings SET enabled=1');
+balance=100000;
+const paymentNotices=[];
+const paymentTransport={config:{adminId:'tg:900'},text:async(...args)=>paymentNotices.push(args)};
+const payment=new AutoPayment(store,paymentTransport,{adminId:'tg:900'});
+const paymentExpiry=new PaymentExpiry(store,payment,paymentTransport,()=>{});
+const newPayment=async buyer=>{
+  const order=await store.createOrder(data(v2,buyer,'qr:'+buyer,await supplier.quote(v2,2)),v2);
+  sqlite.prepare("INSERT INTO autogopay_payments(order_id,amount,state,transaction_id,provider_order_id,qr_string) VALUES (?,?,'pending',?,?,?)")
+    .run(order.id,order.total,'txn:'+order.id,'provider:'+order.id,'fixture');
+  return order;
+};
+const cancel=(order)=>payment.cancel(order,{action:'cancel',actor:order.buyer,key:'cancel:'+order.id,expectedVersion:order.version});
+
+let cancelCalls=0;
+payment.gateway={
+  status:async()=>{throw Error('status offline');},
+  cancel:async id=>{cancelCalls++;return {transaction_id:id,transaction_status:'cancel'};},
+};
+const direct=await newPayment('tg:201');
+assert.equal((await cancel(direct)).status,'cancelled');
+assert.equal(cancelCalls,1);
+
+const delayed=await newPayment('tg:202');
+payment.gateway.cancel=async()=>{throw Error('cancel offline');};
+const pending=await cancel(delayed);
+assert.equal(pending.status,'awaiting_payment');
+assert.equal(pending.cancel_requested,1);
+assert.equal((await payment.payment(delayed.id)).state,'pending');
+assert.equal((await supplier.viewBalance('s1')).reserved,50500);
+payment.gateway.status=async id=>({transaction_id:id,transaction_status:'pending'});
+payment.gateway.cancel=async id=>({transaction_id:id,transaction_status:'cancel'});
+await paymentExpiry.reconcileExpired();
+assert.equal((await store.order(delayed.id)).status,'cancelled');
+assert.equal((await store.order(delayed.id)).cancel_requested,0);
+assert.equal((await supplier.viewBalance('s1')).reserved,0);
+assert.equal(paymentNotices.some(([jid,text])=>jid===delayed.buyer && text.includes('Pembatalan QRIS terkonfirmasi')),true);
+
+const settled=await newPayment('tg:203');
+payment.gateway={
+  status:async id=>({transaction_id:id,transaction_status:'settlement'}),
+  cancel:async()=>{throw Error('settled transaction must not be cancelled');},
+};
+assert.equal((await cancel(settled)).status,'processing');
+assert.equal((await store.order(settled.id)).cancel_requested,0);
+console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, nested profiles, chained requests, local orders, and QRIS cancellation passed.');
 sqlite.close();

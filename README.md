@@ -136,7 +136,7 @@ Rollback kode WhatsApp tersedia pada branch cadangan pengguna, dengan konfiguras
 
 ## AutoGoPay (GoPay Merchant)
 
-Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and remove any previously configured AutoGoPay callback. Admin → Pengaturan → AutoGoPay toggles the method for new orders only (default OFF). Buyers press Sudah Bayar (or /sudahbayar) to check their own saved transaction through POST /qris/status. No webhook or scheduled payment polling is required. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.
+Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and remove any previously configured AutoGoPay callback. Admin → Pengaturan → AutoGoPay toggles the method for new orders only (default OFF). Buyers press Sudah Bayar (or /sudahbayar) to check their own saved transaction through POST /qris/status. No webhook or general scheduled payment polling is required. The bot retries cancellation requests automatically while AutoGoPay confirms the outcome. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.
 
 ### Supplier API
 

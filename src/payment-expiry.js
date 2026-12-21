@@ -48,14 +48,23 @@ export class PaymentExpiry {
     if(this.reconciling)return;
     this.reconciling=true;
     try {
-      const {results}=await this.api.db.prepare(`SELECT p.* FROM autogopay_payments p JOIN orders o ON o.id=p.order_id
-        WHERE p.state='pending' AND o.status='cancelled' AND o.last_action_key='payment-expired:'||o.id
+      const {results}=await this.api.db.prepare(`SELECT p.*,orders.buyer,orders.status AS order_status,orders.version AS order_version
+        FROM autogopay_payments p JOIN orders ON orders.id=p.order_id
+        WHERE p.state='pending' AND (
+          orders.status='cancelled' AND orders.last_action_key='payment-expired:'||orders.id
+          OR orders.status='awaiting_payment' AND orders.cancel_requested=1 AND NOT (${paymentDue})
+        )
           AND (p.created_at,p.order_id)>(?,?) ORDER BY p.created_at,p.order_id LIMIT 8`).bind(...this.reconcileCursor).all();
       const last=results.at(-1);
       this.reconcileCursor=results.length===8 ? [last.created_at,last.order_id] : ['',''];
       for(let offset=0;offset<results.length;offset+=4){
-        await Promise.all(results.slice(offset,offset+4).map(payment=>this.autoPayment.reconcileCancellation(payment,{action:'expire_payment'}).catch(error=>
-          this.report({code:error.code || 'EXPIRED_PAYMENT_RECONCILE',status:error.status || 0,orderId:payment.order_id}))));
+        await Promise.all(results.slice(offset,offset+4).map(payment=>{
+          const order={id:payment.order_id,buyer:payment.buyer,status:payment.order_status,version:payment.order_version,payment_method:'autogopay',cancel_requested:1};
+          const task=order.status==='awaiting_payment'
+            ? this.autoPayment.cancel(order,{actor:order.buyer,action:'cancel',background:true,key:'cancel-retry:'+order.id})
+            : this.autoPayment.reconcileCancellation(payment,{action:'expire_payment'});
+          return task.catch(error=>this.report({code:error.code || 'EXPIRED_PAYMENT_RECONCILE',status:error.status || 0,orderId:order.id}));
+        }));
       }
       await this.queueLatePaymentNotices();
     } finally { this.reconciling=false; }
