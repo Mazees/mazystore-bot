@@ -124,11 +124,14 @@ export class BuyerNavigation {
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
         picture ? Buffer.from(picture,'base64') : undefined);
     };
+    const quantityLimit = async v => Math.min(this.config.maxQuantity,available(v),
+      v.supplier_id ? await api.suppliers.quantityLimit(v.supplier_id) : 100);
     const quantity = async (state, notice = '', custom = false) => {
       if(expiredPayment(c.order))this.local.authSet('payment-expiry-checkout:'+c.buyer,c.order.id);
       const catalog = await api.catalog(), v = catalog.variants.find(row => row.id === state.variantId && !row.archived);
       if (!v || available(v)<1) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
-      const limit = Math.min(this.config.maxQuantity,available(v));
+      const limit = await quantityLimit(v);
+      if (!limit) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
       const amount = Math.max(1,Math.min(limit,Number.isSafeInteger(state.quantity)?state.quantity:1));
       const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,quantity:amount,price:v.price,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
       await save(cart);
@@ -164,14 +167,14 @@ export class BuyerNavigation {
       if(c.order)return active();
       const v = (await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
       if(!v || available(v)<1)return quantity(state);
-      const limit=Math.min(this.config.maxQuantity,available(v));
+      const limit=await quantityLimit(v);
       if(!Number.isSafeInteger(state.quantity) || state.quantity<1 || state.quantity>limit)return quantity(state,'Stok atau batas jumlah berubah. Periksa kembali jumlah pesanan.');
       if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
       let order;
       try {
         order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')},v);
       } catch(error) {
-        if (error.code==='SUPPLIER_UNAVAILABLE') return quantity(state,error.message);
+        if (['SUPPLIER_UNAVAILABLE','SUPPLIER_QUANTITY'].includes(error.code)) return quantity(state,error.message);
         throw error;
       }
       await showPayment(order);
@@ -226,7 +229,7 @@ export class BuyerNavigation {
       if(state.stage==='quantity')return quantity(state,'Pilih Masukkan kuantitas custom untuk mengetik jumlah di chat.');
       const v=(await api.catalog()).variants.find(row=>row.id===state.variantId && !row.archived);
       if(!v || available(v)<1)return quantity(state);
-      const limit=Math.min(this.config.maxQuantity,available(v));
+      const limit=await quantityLimit(v);
       if(!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text)<1 || Number(text)>limit)return quantity(state,'Masukkan angka bulat 1–'+limit+'.',true);
       return quantity({...state,quantity:Number(text)});
     }

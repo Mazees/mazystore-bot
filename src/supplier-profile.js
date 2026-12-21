@@ -13,7 +13,11 @@ export const supplierFault = (code,message) => Object.assign(new Error(message),
 function invalid(message) { throw supplierFault('SUPPLIER_CONFIG',message); }
 const mapping = /^(?:\$|[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)$/;
 export const field = (value,path) => path==='$' ? value : path.split('.').reduce((item,key)=>item && Object.hasOwn(item,key) ? item[key] : undefined,value);
-const template = /\{\{(sku|quantity|reference|providerId|apiKey)\}\}/g;
+const parameter = 'sku|numericSku|quantity|reference|providerId|apiKey|maxUnitPrice';
+const template = new RegExp('\\{\\{('+parameter+')\\}\\}','g');
+const exactParameter = new RegExp('^\\{\\{('+parameter+')\\}\\}$');
+const mapped = value => typeof value==='string' && mapping.test(value);
+const uses = (step,name) => (step.path+JSON.stringify(step.body ?? {})).includes('{{'+name+'}}');
 
 export function profileFrom(input) {
   let profile;
@@ -35,16 +39,30 @@ export function profileFrom(input) {
     const step=profile[name];
     if (!step || !['GET','POST'].includes(step.method) || (name==='purchase' && step.method!=='POST') ||
         typeof step.path!=='string' || !/^\/(?!\/)/.test(step.path) || /[\\#\r\n]/.test(step.path) ||
-        step.method==='GET' && step.body!==undefined || !fields.every(key=>typeof step[key]==='string' && mapping.test(step[key]))) invalid('Periksa metode, path dan pemetaan field '+name+'.');
+        step.method==='GET' && step.body!==undefined || !fields.every(key=>mapped(step[key]))) invalid('Periksa metode, path dan pemetaan field '+name+'.');
     if (name==='purchase' || name==='status') {
       if (![step.success,step.pending,step.failed].every(value=>typeof value==='string' && value.length && value.length<=60) ||
           new Set([step.success,step.pending,step.failed]).size!==3) invalid('Isi success, pending, dan failed yang berbeda pada '+name+'.');
-      if (step.id!==undefined && (typeof step.id!=='string' || !mapping.test(step.id))) invalid('Pemetaan ID transaksi tidak valid.');
-      if (!(step.path+JSON.stringify(step.body ?? {})).includes('{{reference}}')) invalid('Kirim {{reference}} pada '+name+' untuk rekonsiliasi order.');
+      if (step.id!==undefined && !mapped(step.id)) invalid('Pemetaan ID transaksi tidak valid.');
+      if ([step.deliveryItem,step.skipItem].some(value=>value!==undefined && !mapped(value)) ||
+          step.requireItemCount!==undefined && typeof step.requireItemCount!=='boolean') invalid('Pemetaan isi kiriman tidak valid.');
     }
   }
-  if (profile.catalog.name!==undefined && (typeof profile.catalog.name!=='string' || !mapping.test(profile.catalog.name))) invalid('Pemetaan nama katalog tidak valid.');
-  if (profile.catalog.unitFee!==undefined && (typeof profile.catalog.unitFee!=='string' || !mapping.test(profile.catalog.unitFee))) invalid('Pemetaan biaya supplier tidak valid.');
+  for (const prop of ['name','unitFee','children','parentName','tiers','tierQuantity','tierPrice']) {
+    if (profile.catalog[prop]!==undefined && !mapped(profile.catalog[prop])) invalid('Pemetaan katalog tidak valid: '+prop+'.');
+  }
+  if (profile.catalog.tiers && (!profile.catalog.tierQuantity || !profile.catalog.tierPrice)) invalid('Isi field batas jumlah dan harga grosir.');
+  if (profile.maxQuantity!==undefined && (!Number.isInteger(profile.maxQuantity) || profile.maxQuantity<1 || profile.maxQuantity>100)) invalid('maxQuantity harus 1–100.');
+  if (profile.purchase.replayOnMissingId!==undefined && typeof profile.purchase.replayOnMissingId!=='boolean') invalid('replayOnMissingId harus true atau false.');
+  if (!uses(profile.purchase,'reference')) invalid('Kirim {{reference}} pada langkah pembelian.');
+  if (uses(profile.status,'providerId')) {
+    if (!profile.purchase.id) invalid('Petakan ID supplier dari hasil pembelian.');
+  } else if (!uses(profile.status,'reference')) invalid('Langkah status perlu {{reference}} atau {{providerId}}.');
+  if (profile.purchase.replayOnMissingId && (!uses(profile.status,'providerId') || !uses(profile.purchase,'maxUnitPrice'))) {
+    invalid('Retry dengan referensi yang sama memerlukan status dengan ID supplier dan batas modal di request pembelian.');
+  }
+  if (profile.purchase.rejectedStatuses!==undefined && (!Array.isArray(profile.purchase.rejectedStatuses) ||
+    profile.purchase.rejectedStatuses.some(code=>!Number.isInteger(code) || code<400 || code>499 || [408,425,429].includes(code)))) invalid('Status HTTP penolakan harus kode 4xx final.');
   if (profile.orderFee!==undefined && (!Number.isSafeInteger(profile.orderFee) || profile.orderFee<0)) invalid('orderFee harus bilangan rupiah nonnegatif.');
   return {...profile,baseUrl:base.origin,apiKey,authPrefix};
 }
@@ -63,7 +81,7 @@ function interpolate(source,values,encode=false) {
 }
 function bodyFor(value,values) {
   if (typeof value==='string') {
-    const exact=value.match(/^\{\{(sku|quantity|reference|providerId|apiKey)\}\}$/);
+    const exact=value.match(exactParameter);
     if (exact && Object.hasOwn(values,exact[1])) return values[exact[1]];
     return interpolate(value,values);
   }
@@ -72,11 +90,16 @@ function bodyFor(value,values) {
   return value;
 }
 
-export async function supplierRequest(profile,step,params={}) {
+export function supplierTemplate(profile,step,params={}) {
   const values={...params,apiKey:profile.apiKey};
   const url=new URL(interpolate(step.path,values,true),profile.baseUrl);
   if (url.origin!==profile.baseUrl) invalid('Endpoint harus berada pada domain supplier.');
   const payload=step.body===undefined ? undefined : JSON.stringify(bodyFor(step.body,values));
+  return {url,payload};
+}
+
+export async function supplierRequest(profile,step,params={}) {
+  const {url,payload}=supplierTemplate(profile,step,params);
   const {hostname}=url;
   const resolver=new Resolver({timeout:2000,tries:1});
   const addresses=await resolver.resolve4(hostname).catch(()=>[]);
@@ -88,7 +111,10 @@ export async function supplierRequest(profile,step,params={}) {
     const failed=()=>reject(supplierFault('SUPPLIER_NETWORK','API supplier belum dapat dihubungi atau memberi respons yang tidak valid.'));
     const req=request(url,{method:step.method,headers,agent:false,autoSelectFamily:false,family:4,
       lookup:(_name,_options,callback)=>callback(null,addresses[0],4),signal:AbortSignal.timeout(7000)},res=>{
-      if (res.statusCode<200 || res.statusCode>=300) { res.destroy(); return failed(); }
+      if (res.statusCode<200 || res.statusCode>=300) {
+        res.destroy();
+        return reject(Object.assign(supplierFault('SUPPLIER_HTTP','Supplier menolak request.'),{upstreamStatus:res.statusCode}));
+      }
       const chunks=[];
       let size=0;
       res.on('error',failed);

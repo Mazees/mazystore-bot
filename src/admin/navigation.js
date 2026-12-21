@@ -9,6 +9,7 @@ import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
 import { aiSettingsFields } from '../admin-ai.js';
+import { SupplierWorkflow, supplierBlocks, supplierFields } from './supplier-workflow.js';
 
 const UI_VERSION = 10;
 const adminSettings = [
@@ -27,15 +28,15 @@ const adminParent = screen => customerTools.some(option=>option.screen===screen)
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', supplier_attention: 'Perlu ditangani · Supplier', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','back'];
+const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient','ticketForumInput','supplierProfileInput','supplierLinkInput']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient','ticketForumInput','supplierProfileInput','supplierBlockInput','supplierLinkInput']);
 const giveawayStates = {available:'Siap diklaim',claimed:'Sudah diklaim',expired:'Kedaluwarsa',revoked:'Dicabut'};
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -50,6 +51,7 @@ export class AdminNavigation {
     this.testimonials = new Testimonials(local, transport);
     this.socialLinks = new SocialLinks(local);
     this.promotions = new Promotions(api,local,transport);
+    this.supplierWorkflow = new SupplierWorkflow(local);
   }
 
   async unavailable(message) {
@@ -82,26 +84,32 @@ export class AdminNavigation {
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
     try {
-      if (['supplierProfileInput','supplierLinkInput'].includes(ctx.state?.screen) && !message.menuOption && !text.startsWith('/')) {
+      const supplierPath=ctx.state?.supplierField==='path' && !['/admin','/menu','/start','/kembali','/pesanan','/chat'].includes(command);
+      if (['supplierProfileInput','supplierBlockInput','supplierLinkInput'].includes(ctx.state?.screen) && !message.menuOption && (!text.startsWith('/') || supplierPath)) {
         const state=ctx.state;
         if (!this.api.suppliers || message.image || message.hasDocument) return this.show(ctx,state,'Kirim konfigurasi sebagai teks.');
-        if (state.screen==='supplierProfileInput') {
+        if (state.screen!=='supplierLinkInput') {
           if (message.telegramMessageId) await this.transport.client.call('deleteMessage',{chat_id:telegramId(message.jid),message_id:message.telegramMessageId}).catch(()=>{});
           try {
+            if (state.screen==='supplierBlockInput') {
+              if (state.supplierField) this.supplierWorkflow.replaceField(owner.buyer,state.supplierId,state.supplierBlock,state.supplierField,text);
+              else this.supplierWorkflow.replace(owner.buyer,state.supplierId,state.supplierBlock,text);
+              return this.show(ctx,state.supplierBlock==='yonzapp' ? {screen:'supplierWorkflow',supplierId:state.supplierId,back:state.back} : state.back,'Perubahan tersimpan di draft.');
+            }
             await this.api.suppliers.save(state.supplierId,text,state.supplierRevision);
           } catch(error) {
             return this.show(ctx,state,error.code==='SUPPLIER_CONFIG' ? error.message : 'Profil belum dapat disimpan. Periksa koneksi D1.');
           }
           return this.show(ctx,{screen:'suppliers',back:{screen:'settings',back:{screen:'home'}}},'Profil supplier tersimpan. Gunakan Cek Saldo untuk menguji koneksi.');
         }
-        const [sku,limit,...extra]=text.split(/\n/).map(line=>line.trim());
-        if (!sku || !/^\d+$/.test(limit || '') || extra.length) return this.show(ctx,state,'Kirim SKU di baris pertama dan batas modal di baris kedua.');
+        const [sku,limit,...extra]=state.supplierSku ? [state.supplierSku,text] : text.split(/\n/).map(line=>line.trim());
+        if (!sku || !/^\d+$/.test(limit || '') || extra.length) return this.show(ctx,state,state.supplierSku?'Kirim batas modal dalam angka rupiah.':'Kirim SKU di baris pertama dan batas modal di baris kedua.');
         try {
           await this.api.suppliers.link(state.variantId,state.version,state.supplierId,sku,Number(limit));
         } catch(error) {
           return this.show(ctx,state,error.code?.startsWith('SUPPLIER_') ? error.message : 'Varian belum bisa dihubungkan.');
         }
-        return this.show(ctx,state.back.back,'Varian terhubung ke supplier.');
+        return this.show(ctx,{screen:'variant',variantId:state.variantId,categoryId:state.categoryId,back:{screen:'variants',categoryId:state.categoryId}},'Varian terhubung ke supplier.');
       }
       if (ctx.state?.screen === 'aiSetup' && !message.menuOption && !text.startsWith('/')) {
         if (!message.telegramMessageId || !this.ai) return ctx.send(message.jid,'Kirim pengaturan dari chat pribadi bot utama.',null);
@@ -530,25 +538,60 @@ export class AdminNavigation {
       const profiles=await this.api.suppliers.list();
       body=profiles.length ? 'Pilih supplier.' : 'Belum ada profil supplier. Tambahkan profil melalui Pengaturan → Supplier API.';
       choices(profiles.map(profile=>({type:s.screen==='suppliers'?'supplierDetail':'supplierSku',id:profile.id,label:profile.name})));
-      if (s.screen==='suppliers') choices([{type:'supplierProfileForm',label:'Tambah supplier',buttonOnly:true}]);
+      if (s.screen==='suppliers') choices([{type:'go',screen:'supplierSetup',label:'Tambah supplier',buttonOnly:true}]);
     } else if (s.screen === 'supplierDetail') {
       path += ' › Pengaturan › Supplier API';
       const row=await this.api.suppliers.get(s.supplierId);
       if (!row) return this.show(ctx,s.back,'Profil supplier tidak ditemukan.');
       s.supplierRevision=row.revision;
       body=row.name;
-      choices([{type:'supplierBalance',label:'Cek saldo'},{type:'supplierProfileForm',label:'Ubah profil'}]);
+      choices([{type:'supplierBalance',label:'Cek saldo'},{type:'supplierTest',label:'Tes Saldo & Katalog'},{type:'supplierCustom',label:'Ubah alur supplier'},{type:'supplierProfileForm',label:'Impor Profil JSON'}]);
+    } else if (s.screen === 'supplierSetup') {
+      path += ' › Pengaturan › Tambah Supplier';
+      body='Pilih cara mengatur supplier.';
+      choices([{type:'supplierYonzapp',label:'Yonzapp'},{type:'supplierCustom',label:'Custom API'},{type:'supplierProfileForm',label:'Impor Profil JSON'}]);
+    } else if (s.screen === 'supplierWorkflow') {
+      path += ' › Pengaturan › Alur Supplier';
+      const {profile}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+      body=Object.entries(supplierBlocks).map(([key,{label}])=>{
+        const value=key==='connection' ? profile.name : profile[key]?.path;
+        return label+(value ? ' · '+(key==='connection' ? value : profile[key].method+' '+value.split('?')[0]).slice(0,150) : ' · Belum diisi');
+      }).join('\n');
+      choices(Object.entries(supplierBlocks).map(([id,{label}])=>({type:'supplierEditBlock',id,label})));
+      choices([{type:'supplierTest',draft:true,label:'Tes Saldo & Katalog'},{type:'supplierSave',label:'Simpan profil'}]);
+    } else if (s.screen === 'supplierBlock') {
+      path += ' › Alur Supplier › '+supplierBlocks[s.supplierBlock].label;
+      body='Pilih field yang ingin diatur.';
+      choices(Object.entries(supplierFields[s.supplierBlock]).map(([id,label])=>({type:'supplierEditField',id,label})));
+      choices([{type:'supplierEditBlockJSON',label:'Tempel JSON blok',buttonOnly:true}]);
+    } else if (s.screen === 'supplierBlockInput') {
+      path += ' › Pengaturan › Alur Supplier';
+      if (s.supplierBlock==='yonzapp') body='Kirim API key Yonzapp (iyz_…). Setelah itu gunakan Tes Saldo & Katalog sebelum menyimpan.';
+      else if (s.supplierField) {
+        const example=supplierBlocks[s.supplierBlock].example[s.supplierField];
+        const shown=s.supplierField==='apiKey' ? '' : example===undefined ? '' : '\n\nContoh '+(typeof example==='string' ? example : JSON.stringify(example));
+        body='Kirim nilai untuk '+supplierFields[s.supplierBlock][s.supplierField]+'. Ketik - untuk mengosongkan.'+shown;
+        if (s.supplierField==='path' && s.supplierBlock==='status') {
+          choices([{type:'supplierStatusPath',label:'Pakai ID order supplier'},{type:'supplierStatusPath',reference:true,label:'Pakai referensi Mazy'}]);
+        }
+      } else body='Kirim objek JSON untuk blok '+supplierBlocks[s.supplierBlock].label+'.\n\n'+JSON.stringify(supplierBlocks[s.supplierBlock].example,null,2);
     } else if (s.screen === 'supplierProfileInput') {
       path += ' › Pengaturan › Profil Supplier';
       body='Kirim JSON profil supplier. Isi name, baseUrl, autentikasi, serta pemetaan balance, catalog, purchase, dan status. Contoh lengkap ada di README repo.';
-    } else if (s.screen === 'supplierLinkInput') {
-      path += ' › Katalog › Hubungkan SKU';
+    } else if (s.screen === 'supplierItems') {
+      path += ' › Katalog › Pilih SKU';
       const row=await this.api.suppliers.get(s.supplierId);
-      body='Kirim SKU di baris pertama dan batas modal per unit (Rp, termasuk fee) di baris kedua.\n\nContoh\nGEMINI-30D\n25000';
+      body='Pilih varian supplier atau masukkan SKU.';
       try {
         const items=await this.api.suppliers.catalog(this.api.suppliers.decode(row));
-        if (items.length) body+='\n\nContoh SKU supplier\n'+items.slice(0,6).map(item=>item.sku.slice(0,80)+' · '+item.name).join('\n');
-      } catch { body+='\n\nKatalog supplier belum bisa diambil.'; }
+        choices(items.slice(0,80).map(item=>({type:'supplierItem',id:item.sku,label:item.name+' · '+item.sku})));
+        if (items.length>80) body='Menampilkan 80 varian pertama. Gunakan Masukkan SKU untuk varian lain.';
+      } catch { body='Katalog belum bisa diambil. Coba lagi atau masukkan SKU.'; }
+      choices([{type:'supplierItem',label:'Masukkan SKU',buttonOnly:true}]);
+    } else if (s.screen === 'supplierLinkInput') {
+      path += ' › Katalog › Hubungkan SKU';
+      body=s.supplierSku ? 'SKU '+s.supplierSku+'\n\nKirim batas modal per unit dalam rupiah. Contoh 25000.' :
+        'Kirim SKU di baris pertama dan batas modal per unit (Rp, termasuk fee) di baris kedua.\n\nContoh\nGEMINI-30D\n25000';
     } else if (s.screen === 'confirmDelete') {
       path += ' › Konfirmasi hapus';
       body = s.deletion.summary + '\n\nPenghapusan permanen. Lanjutkan?';
@@ -621,6 +664,44 @@ export class AdminNavigation {
     }
     const s = ctx.state;
     if (option.type==='supplierDetail') return this.show(ctx,child(s,{screen:'supplierDetail',supplierId:option.id}));
+    if (option.type==='supplierYonzapp') {
+      const draft=this.supplierWorkflow.begin(ctx.owner.buyer);
+      return this.show(ctx,child(s,{screen:'supplierBlockInput',supplierId:draft.id,supplierBlock:'yonzapp'}));
+    }
+    if (option.type==='supplierCustom') {
+      const row=s.supplierId ? await this.api.suppliers.get(s.supplierId) : null;
+      const draft=this.supplierWorkflow.begin(ctx.owner.buyer,row ? this.api.suppliers.decode(row) : {},row?.id,row?.revision);
+      return this.show(ctx,child(s,{screen:'supplierWorkflow',supplierId:draft.id}));
+    }
+    if (option.type==='supplierEditBlock') return this.show(ctx,child(s,{screen:'supplierBlock',supplierId:s.supplierId,supplierBlock:option.id}));
+    if (['supplierEditField','supplierEditBlockJSON'].includes(option.type)) {
+      return this.show(ctx,child(s,{screen:'supplierBlockInput',supplierId:s.supplierId,supplierBlock:s.supplierBlock,supplierField:option.id}));
+    }
+    if (option.type==='supplierStatusPath' && s.screen==='supplierBlockInput' && s.supplierBlock==='status' && s.supplierField==='path') {
+      const placeholder=option.reference ? '{{reference}}' : '{{providerId}}';
+      return this.show(ctx,location(s),'Masukkan path status supplier dengan '+placeholder+' pada posisi ID. Contoh /orders/'+placeholder);
+    }
+    if (option.type==='supplierTest') {
+      try {
+        const profile=option.draft ? this.supplierWorkflow.configured(ctx.owner.buyer,s.supplierId) :
+          this.api.suppliers.decode(await this.api.suppliers.get(s.supplierId));
+        const {balance,count}=await this.api.suppliers.testProfile(profile);
+        return this.show(ctx,location(s),`Tes berhasil. Saldo deposit ${money(balance)}. Katalog memuat ${count} varian.`);
+      } catch(error) {
+        return this.show(ctx,location(s),error.code==='SUPPLIER_CONFIG'?error.message:'Tes gagal. Periksa API key, endpoint, dan pemetaan respons.');
+      }
+    }
+    if (option.type==='supplierSave') {
+      try {
+        const {revision}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+        const profile=this.supplierWorkflow.configured(ctx.owner.buyer,s.supplierId);
+        await this.api.suppliers.save(s.supplierId,JSON.stringify(profile),revision);
+        this.supplierWorkflow.clear(ctx.owner.buyer,s.supplierId);
+        return this.show(ctx,{screen:'supplierDetail',supplierId:s.supplierId,back:{screen:'suppliers',back:{screen:'settings'}}},'Profil supplier aktif.');
+      } catch(error) {
+        return this.show(ctx,location(s),error.code==='SUPPLIER_CONFIG'?error.message:'Profil belum berhasil disimpan.');
+      }
+    }
     if (option.type==='supplierProfileForm') return this.show(ctx,child(s,{screen:'supplierProfileInput',supplierId:s.supplierId || randomUUID(),supplierRevision:s.supplierRevision}));
     if (option.type==='supplierBalance') {
       try {
@@ -628,8 +709,9 @@ export class AdminNavigation {
         return this.show(ctx,location(s),`Saldo deposit ${money(balance)}\nDicadangkan ${money(reserved)}\nTersedia ${money(available)}`);
       } catch { return this.show(ctx,location(s),'Saldo belum dapat diperiksa. Cek endpoint, autentikasi, dan pemetaan respons.'); }
     }
-    if (option.type==='supplierPicker') return this.show(ctx,child(s,{screen:'supplierPicker',variantId:s.variantId,version:s.version}));
-    if (option.type==='supplierSku') return this.show(ctx,child(s,{screen:'supplierLinkInput',supplierId:option.id,variantId:s.variantId,version:s.version}));
+    if (option.type==='supplierPicker') return this.show(ctx,child(s,{screen:'supplierPicker',variantId:s.variantId,categoryId:s.categoryId,version:s.version}));
+    if (option.type==='supplierSku') return this.show(ctx,child(s,{screen:'supplierItems',supplierId:option.id,variantId:s.variantId,categoryId:s.categoryId,version:s.version}));
+    if (option.type==='supplierItem') return this.show(ctx,child(s,{screen:'supplierLinkInput',supplierId:s.supplierId,supplierSku:option.id,variantId:s.variantId,categoryId:s.categoryId,version:s.version}));
     if (option.type==='supplierUnlink') {
       try { await this.api.suppliers.link(s.variantId,s.version,null,null,null); }
       catch(error) { return this.show(ctx,location(s),error.message); }

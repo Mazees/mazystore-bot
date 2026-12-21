@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Suppliers } from '../src/suppliers.js';
-import { profileFrom } from '../src/supplier-profile.js';
+import { profileFrom, supplierTemplate } from '../src/supplier-profile.js';
+import { yonzappProfile } from '../src/supplier-presets.js';
 import { storeRequest } from '../src/store-service.js';
 import { decryptStock } from '../src/inventory.js';
 
@@ -137,5 +138,65 @@ const legacy=variants.find(v=>v.id==='gemini-plus-6bln');
 sqlite.prepare('UPDATE variants SET ready=1 WHERE id=?').run(legacy.id);
 const localOrder=await call('/orders','POST',data(legacy,'tg:105','local',undefined));
 assert.equal(localOrder.supplier_id,null);
-console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, and local orders passed.');
+const yonzapp=profileFrom(JSON.stringify(yonzappProfile('iyz_test')));
+const upstreamBodies=[];
+let upstreamCalls=0;
+let statusCalls=0;
+let mode='timeout';
+const yonz=new Suppliers(db,key,async(profile,step,params)=>{
+  upstreamCalls++;
+  const {url,payload}=supplierTemplate(profile,step,params);
+  if (url.pathname==='/v1/me') return {balance:300000};
+  if (url.pathname==='/v1/products') return {products:[{
+    name:'Contoh',variants:[{variant_id:21,name:'1 Bulan',price:15000,stock:34,tiers:[{min_qty:5,price:13000}]}],
+  }]};
+  if (url.pathname==='/v1/order') {
+    upstreamBodies.push(payload);
+    if (mode==='timeout') {
+      mode='processing';
+      throw Error('Putus setelah supplier menerima permintaan');
+    }
+    if (mode==='reject') throw Object.assign(Error('Stok habis'),{upstreamStatus:409});
+    return {order_id:'IY1301',status:'processing',duplicate:true};
+  }
+  assert.equal(url.pathname,'/v1/order/IY1301');
+  statusCalls++;
+  return {order_id:'IY1301',status:'completed',accounts:[
+    {data:'Barang lama',replaced:true},
+    ...Array.from({length:5},(_,i)=>({data:'Barang '+(i+1)})),
+  ]};
+});
+assert.deepEqual(await yonz.testProfile(yonzapp),{balance:300000,count:1});
+assert.equal(upstreamCalls,2);
+assert.equal(upstreamBodies.length,0);
+await yonz.save('yonz',JSON.stringify(yonzapp));
+await yonz.link(legacy.id,legacy.version,'yonz','21',15000);
+const linked=(await call('/catalog')).variants.find(item=>item.id===legacy.id);
+assert.equal((await yonz.quote(linked,5)).cost,65000);
+await assert.rejects(yonz.quote(linked,21),{code:'SUPPLIER_QUANTITY'});
+const yOrder=await call('/orders','POST',{...data(linked,'tg:106','yonz-order',await yonz.quote(linked,5)),quantity:5});
+sqlite.prepare("UPDATE orders SET status='processing' WHERE id=?").run(yOrder.id);
+const nextPoll=()=>sqlite.prepare("UPDATE orders SET supplier_checked_at=datetime('now','-60 seconds') WHERE id=?").run(yOrder.id);
+await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+assert.equal((await call('/orders/'+yOrder.id)).supplier_state,'uncertain');
+nextPoll();
+await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+assert.deepEqual(JSON.parse(upstreamBodies[0]),{variant_id:21,qty:5,max_price:13000,ref:yOrder.id});
+assert.equal(upstreamBodies[0],upstreamBodies[1]);
+assert.equal((await call('/orders/'+yOrder.id)).supplier_ref,'IY1301');
+nextPoll();
+await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+assert.equal(upstreamBodies.length,2);
+assert.equal(statusCalls,1);
+const {parts:yParts}=await call('/deliveries/'+yOrder.id);
+const delivery=decryptStock(yParts[0].payload,key);
+assert.match(delivery,/Barang 1\n\nBarang 2/);
+assert.equal(delivery.includes('Barang lama'),false);
+mode='reject';
+const yFail=await call('/orders','POST',data(linked,'tg:107','yonz-fail',await yonz.quote(linked,2)));
+sqlite.prepare("UPDATE orders SET status='processing' WHERE id=?").run(yFail.id);
+await yonz.prepare(await call('/orders/'+yFail.id),notify);
+assert.equal((await call('/orders/'+yFail.id)).supplier_state,'attention');
+assert.equal((await yonz.viewBalance('yonz')).reserved,0);
+console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, Yonzapp template, and local orders passed.');
 sqlite.close();

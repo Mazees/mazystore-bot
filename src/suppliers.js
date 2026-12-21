@@ -17,6 +17,11 @@ export class Suppliers {
   async get(id) { return this.sql('SELECT * FROM supplier_profiles WHERE id=?',id).first(); }
   decode(row) { return JSON.parse(decryptStock(row.payload,this.key)); }
 
+  async quantityLimit(id) {
+    const row=await this.get(id);
+    return row ? this.decode(row).maxQuantity ?? 100 : 0;
+  }
+
   async save(id,input,previousRevision) {
     if (input.length>10000) throw supplierFault('SUPPLIER_CONFIG','Konfigurasi maksimal 10.000 karakter.');
     const profile=profileFrom(input);
@@ -37,6 +42,11 @@ export class Suppliers {
     return {balance,reserved,available:Math.max(0,balance-reserved)};
   }
 
+  async testProfile(profile) {
+    const [balance,items]=await Promise.all([this.readBalance(profile),this.catalog(profile)]);
+    return {balance,count:items.length};
+  }
+
   async readBalance(profile) {
     return moneyValue(field(await this.call(profile,profile.balance),profile.balance.amount));
   }
@@ -45,12 +55,34 @@ export class Suppliers {
     const step=profile.catalog;
     const rows=field(await this.call(profile,step),step.items);
     if (!Array.isArray(rows)) throw supplierFault('SUPPLIER_RESPONSE','Daftar produk supplier tidak valid.');
-    return rows.map(row=>{
+    const list=step.children ? rows.flatMap(parent=>{
+      const children=field(parent,step.children);
+      if (!Array.isArray(children)) throw supplierFault('SUPPLIER_RESPONSE','Daftar varian supplier tidak valid.');
+      return children.map(row=>({row,parent:step.parentName ? field(parent,step.parentName) : null}));
+    }) : rows.map(row=>({row}));
+    return list.map(({row,parent})=>{
       const sku=field(row,step.sku);
       if ((typeof sku!=='string' && !Number.isSafeInteger(sku)) || !String(sku).length) return null;
       const name=step.name ? field(row,step.name) : sku;
-      return {sku:String(sku),name:String(name ?? sku).replace(/[\r\n]/g,' ').slice(0,90),row};
+      return {sku:String(sku),name:[parent,name ?? sku].filter(Boolean).join(' · ').replace(/[\r\n]/g,' ').slice(0,90),row};
     }).filter(Boolean);
+  }
+
+  unitPrice(row,step,quantity) {
+    const base=moneyValue(field(row,step.price));
+    const tiers=step.tiers ? field(row,step.tiers) : undefined;
+    if (tiers===undefined) return base;
+    if (!Array.isArray(tiers)) throw unavailable();
+    let floor=0;
+    let price=base;
+    for (const tier of tiers) {
+      const minimum=moneyValue(field(tier,step.tierQuantity));
+      if (minimum>floor && minimum<=quantity) {
+        floor=minimum;
+        price=moneyValue(field(tier,step.tierPrice));
+      }
+    }
+    return price;
   }
 
   async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap},quantity,maxTotal=cap*quantity) {
@@ -58,17 +90,23 @@ export class Suppliers {
     if (!entry) throw unavailable();
     try {
       const profile=this.decode(entry);
+      if (quantity>(profile.maxQuantity ?? 100)) {
+        throw supplierFault('SUPPLIER_QUANTITY','Jumlah maksimal '+profile.maxQuantity+' unit per pesanan untuk varian ini.');
+      }
       const [items,balance]=await Promise.all([this.catalog(profile),this.readBalance(profile)]);
       const matches=items.filter(item=>item.sku===sku);
       if (matches.length!==1) throw unavailable();
       const step=profile.catalog;
       const {row}=matches[0];
-      const unit=moneyValue(field(row,step.price));
+      const unit=this.unitPrice(row,step,quantity);
       const unitFee=step.unitFee ? moneyValue(field(row,step.unitFee)) : 0;
       const cost=(unit+unitFee)*quantity+(profile.orderFee ?? 0);
       if (moneyValue(field(row,step.stock))<quantity || !Number.isSafeInteger(cost) || cost>maxTotal || balance<cost) throw unavailable();
       return {id,sku,cost,balance,revision:entry.revision};
-    } catch { throw unavailable(); }
+    } catch(error) {
+      if (error.code==='SUPPLIER_QUANTITY') throw error;
+      throw unavailable();
+    }
   }
 
   async link(variantId,version,supplierId,sku,cap) {
@@ -89,7 +127,10 @@ export class Suppliers {
   async prepare(order,notify) {
     const row=await this.get(order.supplier_id);
     const profile=this.decode(row);
-    const params={sku:order.supplier_sku,quantity:order.quantity,reference:order.id,providerId:order.supplier_ref || ''};
+    const params={sku:order.supplier_sku,quantity:order.quantity,reference:order.id,
+      maxUnitPrice:Math.floor(order.supplier_cost/order.quantity)};
+    if (/^\d+$/.test(params.sku) && Number.isSafeInteger(Number(params.sku))) params.numericSku=Number(params.sku);
+    if (order.supplier_ref) params.providerId=order.supplier_ref;
     let step=profile.status;
     if (order.supplier_state==='reserved') {
       let quote;
@@ -118,16 +159,21 @@ export class Suppliers {
       const poll=await this.sql(`UPDATE orders SET supplier_checked_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'
         AND supplier_state IN ('sending','checking','uncertain') AND supplier_checked_at<=datetime('now','-50 seconds')`,order.id).run();
       if (!poll.meta.changes) return;
+      if (!params.providerId && profile.purchase.replayOnMissingId) step=profile.purchase;
     }
 
+    let ref=null;
     try {
       const data=await this.call(profile,step,params);
       const upstream=String(field(data,step.state));
       const reference=step.id ? field(data,step.id) : null;
-      const ref=reference===undefined || reference===null ? null : String(reference).slice(0,200);
+      if (typeof reference==='string' || Number.isSafeInteger(reference)) ref=String(reference).slice(0,200);
       if (upstream===step.success) {
         const raw=field(data,step.delivery);
-        const goods=Array.isArray(raw) && raw.every(item=>typeof item==='string') ? raw.join('\n\n') : raw;
+        const items=Array.isArray(raw) ? raw.filter(item=>!step.skipItem || field(item,step.skipItem)!==true)
+          .map(item=>step.deliveryItem ? field(item,step.deliveryItem) : item) : null;
+        if (step.requireItemCount && items?.length!==order.quantity) throw unavailable();
+        const goods=items?.every(item=>typeof item==='string' && item.trim()) ? items.join('\n\n') : raw;
         if (typeof goods!=='string' || !goods.trim() || goods.length>3400) throw unavailable();
         await this.deliver(order,goods,ref);
       } else if (upstream===step.failed) {
@@ -138,10 +184,12 @@ export class Suppliers {
         await this.sql(`UPDATE orders SET supplier_state='checking',supplier_ref=COALESCE(?,supplier_ref)
           WHERE id=? AND status='processing' AND supplier_state IN ('sending','checking','uncertain')`,ref,order.id).run();
       } else throw unavailable();
-    } catch {
-      await this.sql(`UPDATE orders SET supplier_state='uncertain' WHERE id=? AND status='processing'
-        AND supplier_state IN ('sending','checking','uncertain')`,order.id).run();
-      await this.markAttention(order,notify,'Hasil order supplier belum pasti. Bot akan cek status memakai ID pesanan. Jangan order ulang sebelum status jelas.',false);
+    } catch(error) {
+      const rejected=order.supplier_state==='reserved' && profile.purchase.rejectedStatuses?.includes(error.upstreamStatus);
+      await this.sql(`UPDATE orders SET supplier_state=?,supplier_ref=COALESCE(?,supplier_ref),version=version+1 WHERE id=? AND status='processing'
+        AND supplier_state IN ('sending','checking','uncertain')`,rejected?'attention':'uncertain',ref,order.id).run();
+      await this.markAttention(order,notify,rejected ? 'Supplier menolak pembelian. Periksa pesanan dan saldo sebelum menawarkan refund.' :
+        'Hasil order supplier belum pasti. Jangan membuat pembelian terpisah sebelum status jelas.',false);
     }
   }
 
