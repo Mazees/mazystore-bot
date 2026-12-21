@@ -5,6 +5,9 @@ import { Suppliers } from '../src/suppliers.js';
 import { profileFrom, supplierTemplate } from '../src/supplier-profile.js';
 import { storeRequest } from '../src/store-service.js';
 import { decryptStock } from '../src/inventory.js';
+import { supplierExampleProfile } from '../src/admin/supplier-workflow.js';
+
+assert.doesNotThrow(()=>profileFrom(JSON.stringify(supplierExampleProfile)));
 
 const sqlite=new DatabaseSync(':memory:');
 const migrations=new URL('../worker/migrations/',import.meta.url);
