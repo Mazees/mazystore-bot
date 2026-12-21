@@ -27,24 +27,33 @@ export class Testimonials {
     }
     return {chat,member};
   }
-  async access(key) {
-    const {chat,member} = await this.inspect(key);
+  requirePostingAccess(chat,member) {
     if (chat.type !== 'channel') throw new Error('Channel Utama harus berupa channel Telegram.');
     if (member.status === 'administrator' && member.can_post_messages !== true) {
       throw Object.assign(new Error('Beri bot izin posting di Channel Utama.'),{accessDenied:true});
     }
+  }
+  async access(key) {
+    const {chat,member} = await this.inspect(key);
+    this.requirePostingAccess(chat,member);
     return chat;
   }
-  async addTarget(input, adminId) {
+  async addTarget(input, adminId, {main=false}={}) {
     const value = input.trim();
-    const publicLink = value.match(/^https:\/\/t\.me\/([A-Za-z][A-Za-z0-9_]{3,31})\/?$/i);
+    const publicLink = value.match(/^(?:https:\/\/)?t\.me\/([A-Za-z][A-Za-z0-9_]{3,31})\/?$/i);
     const key = publicLink ? '@'+publicLink[1] : value;
     if (!/^@[A-Za-z][A-Za-z0-9_]{3,31}$/.test(key) && !/^-[1-9]\d*$/.test(key)) {
       throw new Error('Kirim @username, link publik t.me, atau ID chat negatif untuk tujuan privat.');
     }
-    const {chat} = await this.inspect(key);
+    const {chat,member} = await this.inspect(key);
+    if(main)this.requirePostingAccess(chat,member);
     const id = String(chat.id);
-    if (this.settings().targets.some(target=>target.id===id && target.link)) throw new Error('Channel atau grup ini sudah ada dalam daftar.');
+    const current=this.settings();
+    if(current.targets.some(target=>target.id===id && target.link)){
+      if(!main)throw new Error('Channel atau grup ini sudah ada dalam daftar.');
+      this.store.authSet(SETTINGS_KEY,{...current,channelId:id});
+      return;
+    }
     try {
       const checked = await this.transport.client.call('getChatMember',{chat_id:id,user_id:Number(adminId.slice(3))});
       if (!['creator','administrator','member','restricted','left','kicked'].includes(checked?.status)) throw new Error('Unknown membership');
@@ -56,12 +65,12 @@ export class Testimonials {
     }
     if (!link) throw new Error('Link gabung belum tersedia.');
     const settings = this.settings();
-    if (settings.targets.some(target=>target.id===id && target.link)) throw new Error('Channel atau grup ini sudah ada dalam daftar.');
+    if (!main && settings.targets.some(target=>target.id===id && target.link)) throw new Error('Channel atau grup ini sudah ada dalam daftar.');
     const target = {id,type:chat.type,name:chat.title || id,link};
     const targets = settings.targets.some(item=>item.id===id)
       ? settings.targets.map(item=>item.id===id ? target : item)
       : [...settings.targets,target];
-    this.store.authSet(SETTINGS_KEY,{...settings,targets});
+    this.store.authSet(SETTINGS_KEY,{...settings,targets,channelId:main?id:settings.channelId});
   }
   async setMain(id) {
     if (!this.settings().targets.some(target=>target.id===id && target.type==='channel')) throw new Error('Pilih channel dari daftar wajib gabung.');

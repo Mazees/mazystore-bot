@@ -140,11 +140,15 @@ export class AdminNavigation {
       if (['promotionImage','promotionDescription'].includes(ctx.state.screen)) return await this.promotionInput(ctx,text);
       if (message.image) return await this.show(ctx, ctx.state, 'Gambar dan pesan dikirim langsung melalui Telegram buyer, bukan bot.');
       if (ctx.state.screen === 'socialInput' && !message.document) return await this.socialInput(ctx, text);
-      if (ctx.state.screen === 'testimonialLink') {
+      if (['testimonialLink','mainChannel'].includes(ctx.state.screen) && text && !text.startsWith('/')) {
+        const main=ctx.state.screen==='mainChannel';
         try {
-          await this.testimonials.addTarget(text, owner.buyer);
-        } catch (error) { return await this.show(ctx, ctx.state, error.message); }
-        return await this.show(ctx, { screen: 'testimonials', back: { screen: 'home' } }, 'Tujuan tersimpan. Pelanggan wajib bergabung sebelum memakai bot.');
+          await this.testimonials.addTarget(text,owner.buyer,{main});
+        } catch (error) { return await this.show(ctx,ctx.state,error.message); }
+        const notice=main
+          ? 'Channel Utama tersimpan dan masuk daftar wajib gabung pelanggan.'
+          : 'Tujuan tersimpan. Pelanggan wajib bergabung sebelum memakai bot.';
+        return await this.show(ctx,{screen:'testimonials',back:{screen:'home'}},notice);
       }
       if (['stockAdd','stockEdit'].includes(ctx.state.screen)) return await this.stockInput(ctx,text,event);
       if (message.document) return await this.show(ctx,ctx.state,'File .txt hanya diterima pada Tambah stok batch.');
@@ -382,7 +386,7 @@ export class AdminNavigation {
       const targets = selecting ? settings.targets.filter(target=>target.type==='channel') : settings.targets;
       path += selecting ? ' › Channel & Grup › Atur Channel Utama' : ' › Channel & Grup › Daftar Wajib Gabung';
       body = selecting
-        ? (targets.length ? 'Pilih satu channel untuk testimoni dan promosi katalog.' : 'Tambahkan channel terlebih dahulu.')
+        ? [(targets.length ? 'Pilih channel dari daftar.' : ''),'Kirim @username, link publik t.me, atau ID channel privat untuk menjadikannya Channel Utama dan tujuan wajib gabung. Bot perlu izin posting.'].filter(Boolean).join('\n\n')
         : (targets.length ? 'Pilih tujuan yang ingin dihapus dari daftar wajib gabung.' : 'Belum ada channel atau grup wajib gabung.');
       list(targets,target=>target.name+' · '+(target.id===settings.channelId?'Channel Utama':target.type==='channel'?'Channel':'Grup')+
         (target.link ? '' : '\nLink belum tersedia. Tambahkan ulang untuk memperbarui.'),selecting?'selectMainChannel':'removeRequiredChat');
