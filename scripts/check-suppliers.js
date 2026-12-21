@@ -5,9 +5,14 @@ import { Suppliers } from '../src/suppliers.js';
 import { profileFrom, supplierTemplate } from '../src/supplier-profile.js';
 import { storeRequest } from '../src/store-service.js';
 import { decryptStock } from '../src/inventory.js';
-import { supplierExampleProfile } from '../src/admin/supplier-workflow.js';
+import { supplierExampleProfile, supplierFields } from '../src/admin/supplier-workflow.js';
+
+import { supplierFieldHelp } from '../src/admin/supplier-help.js';
 
 assert.doesNotThrow(()=>profileFrom(JSON.stringify(supplierExampleProfile)));
+for (const [block,fields] of Object.entries(supplierFields)) {
+  for (const name of Object.keys(fields)) assert.ok(supplierFieldHelp(block,name),name);
+}
 
 const sqlite=new DatabaseSync(':memory:');
 const migrations=new URL('../worker/migrations/',import.meta.url);

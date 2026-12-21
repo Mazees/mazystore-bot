@@ -10,6 +10,7 @@ import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
 import { aiSettingsFields } from '../admin-ai.js';
 import { SupplierWorkflow, supplierBlocks, supplierFields, supplierExampleProfile, supplierGuide, supplierJSON } from './supplier-workflow.js';
+import { supplierFieldHelp, supplierHelpTopics } from './supplier-help.js';
 
 const UI_VERSION = 10;
 const adminSettings = [
@@ -554,6 +555,11 @@ export class AdminNavigation {
       path += ' › Pengaturan › Tambah Supplier';
       body='Pilih Susun alur supplier untuk mengisi per bagian. Pilih Impor Profil JSON kalau sudah punya konfigurasi lengkap.';
       choices([{type:'supplierCustom',label:'Susun alur supplier'},{type:'supplierProfileForm',label:'Impor Profil JSON'},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
+    } else if (s.screen === 'supplierGuide') {
+      path += ' › Supplier API › Panduan';
+      body='Pilih bagian untuk melihat arti properti dan cara mengisinya.';
+      choices([{type:'supplierGuideTopic',id:'steps',label:'Langkah setup'},...Object.entries(supplierHelpTopics).map(([id,{label}])=>({type:'supplierGuideTopic',id,label}))]);
+      choices([{type:'supplierExample',label:'Contoh JSON lengkap',buttonOnly:true}]);
     } else if (s.screen === 'supplierWorkflow') {
       path += ' › Pengaturan › Alur Supplier';
       const {profile}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
@@ -593,7 +599,8 @@ export class AdminNavigation {
       if (s.supplierField) {
         const example=supplierBlocks[s.supplierBlock].example[s.supplierField];
         const shown=s.supplierField==='apiKey' ? '' : example===undefined ? '' : '\n\nContoh '+(typeof example==='string' ? example : JSON.stringify(example));
-        body='Kirim nilai untuk '+supplierFields[s.supplierBlock][s.supplierField]+'. Ketik - untuk mengosongkan.'+shown;
+        body='*'+supplierFields[s.supplierBlock][s.supplierField]+'*\n\n'+supplierFieldHelp(s.supplierBlock,s.supplierField)+
+          '\n\nKirim nilainya di chat ini. Gunakan - untuk menghapus isian opsional.'+shown;
         if (s.supplierField==='path' && s.supplierBlock==='status') {
           choices([{type:'supplierStatusPath',label:'Pakai ID order supplier'},{type:'supplierStatusPath',reference:true,label:'Pakai referensi Mazy'}]);
         }
@@ -687,7 +694,11 @@ export class AdminNavigation {
         gift.state==='revoked' ? 'Link Giveaway sudah dicabut.' : 'Link sudah diklaim atau kedaluwarsa.');
     }
     const s = ctx.state;
-    if (option.type==='supplierGuide') return ctx.send(ctx.message.jid,supplierGuide,null);
+    if (option.type==='supplierGuide') return this.show(ctx,child(s,{screen:'supplierGuide'}));
+    if (option.type==='supplierGuideTopic') return this.transport.send(ctx.message.jid,{
+      standardMarkdown:true,
+      text:option.id==='steps' ? supplierGuide : supplierHelpTopics[option.id].text,
+    });
     if (option.type==='supplierExample') return this.transport.send(ctx.message.jid,{
       standardMarkdown:true,
       text:'*Contoh profil supplier*\n\nSalin blok JSON di bawah, sesuaikan dengan dokumentasi API supplier, lalu kirim JSON yang sudah diedit di chat ini. Domain dan API key di contoh hanya untuk menunjukkan format.\n\n'+supplierJSON(supplierExampleProfile),
