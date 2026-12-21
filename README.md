@@ -191,15 +191,31 @@ Di Telegram, buka **Admin → Pengaturan → Supplier API → Tambah supplier**.
 - Path boleh memakai query string. Nilai dinamis di path akan di-encode dan nilai `{{quantity}}` di body JSON dikirim sebagai angka. `{{apiKey}}` juga tersedia di body JSON untuk supplier yang meminta key di payload.
 - API pembelian harus menerima referensi Mazy dan API status harus bisa mencari referensi yang sama meski ID transaksi supplier belum diketahui. Petakan `failed` hanya ke status gagal final tanpa pemenuhan. Respons tidak ditemukan atau timeout tetap diperiksa lewat endpoint status dan tidak memicu pembelian ulang.
 - Pemetaan `delivery` harus menghasilkan teks atau array teks berisi semua barang untuk pesanan itu, maksimal 3.400 karakter setelah digabung. Bot mengirimkannya hanya ke chat buyer setelah pembayaran terverifikasi.
-- Versi ini mendukung endpoint JSON HTTPS dengan autentikasi statis dan empat operasi di atas. Untuk API signing, login dinamis, respons non-JSON atau checkout bertahap, hubungkan API perantara yang menerjemahkannya ke kontrak ini. Giveaway memakai varian manual atau stok lokal.
+- Versi ini mendukung endpoint HTTPS dengan respons JSON, autentikasi statis atau token dari request pendahuluan, dan empat operasi di atas. Untuk API signing atau respons non-JSON, hubungkan API perantara yang menerjemahkannya ke kontrak ini. Giveaway memakai varian manual atau stok lokal.
 
-#### Template Yonzapp dan editor Supplier API di Telegram
+#### Editor Supplier API di Telegram
 
-Di **Admin → Pengaturan → Supplier API → Tambah supplier**, pilih **Yonzapp**, kirim API key `iyz_…`, lalu tekan **Tes Saldo & Katalog**. Tes ini hanya memanggil `GET /v1/me` dan `GET /v1/products`. Simpan profil, lalu buka detail varian Mazy dan tekan **Hubungkan supplier** untuk memilih varian Yonzapp dari daftar atau memasukkan SKU. Harga jual tetap diatur di katalog Mazy.
+Buka **Admin → Pengaturan → Supplier API → Tambah supplier → Susun alur supplier**. Isi **Koneksi**, **Saldo**, **Katalog**, **Buat pesanan**, dan **Cek status & hasil** melalui tombol. Setiap blok bisa diedit per field, ditempel sebagai JSON, atau dimuat sekaligus lewat **Impor Profil JSON**.
 
-Template Yonzapp meratakan `products[].variants[]`, memakai harga grosir sesuai jumlah, dan membatasi pembelian hingga 20 unit. Saat checkout, Mazy mencadangkan modal sesuai harga grosir dan saldo yang tersedia. Setelah buyer bayar, Mazy mengirim `ref` dari ID pesanan Mazy dan `max_price` dari modal yang dicadangkan. Jika respons pertama hilang, Mazy mengulang dengan referensi dan payload yang sama sesuai kontrak idempotensi Yonzapp. Jika `order_id` sudah diterima, Mazy memakai `GET /v1/order/{order_id}` untuk memantau pesanan hingga barang dapat dikirim.
+Gunakan **Tes Saldo & Katalog** untuk memanggil alur saldo dan katalog. Setelah profil disimpan, buka detail varian Mazy, tekan **Hubungkan supplier**, lalu pilih SKU dan isi batas modal. Harga jual tetap di katalog Mazy.
 
-**Custom API** membuka editor blok **Koneksi**, **Saldo**, **Katalog**, **Buat pesanan**, dan **Cek status & hasil**. Setiap blok bisa diedit per field atau ditempel sebagai JSON. **Impor Profil JSON** masih tersedia untuk konfigurasi lengkap. Urutan blok mengikuti checkout dan pembayaran Mazy. API signing, login bertahap, atau alur checkout yang berbeda bisa disambungkan lewat gateway yang menyajikan endpoint JSON ke Mazy.
+#### Request pendahuluan
+
+**Request pendahuluan** di blok **Koneksi** berlaku untuk setiap operasi. Request di blok lainnya hanya berlaku pada operasi itu. Atur urutannya dengan tombol geser. Masing-masing mendukung hingga tiga request HTTPS dengan respons JSON. Gunakan langkah ini untuk autentikasi dan lookup, lalu gunakan endpoint utama **Buat pesanan** untuk pembelian.
+
+Contoh request pendahuluan untuk mengambil token:
+
+```json
+{
+  "method": "POST",
+  "path": "/token",
+  "bodyType": "form",
+  "body": { "key": "{{apiKey}}" },
+  "capture": { "token": "data.access_token" }
+}
+```
+
+Request berikutnya bisa berisi `"headers": {"Authorization": "Bearer {{vars.token}}"}`. Gunakan `query` untuk parameter URL dan `bodyType` untuk memilih `json` atau `form`. Pada impor JSON, simpan langkah bersama sebagai `prepare` di tingkat profil dan langkah per blok sebagai `before` pada blok itu. Jangan tempatkan endpoint pembelian di langkah pendahuluan saldo atau katalog karena langkah itu ikut dipanggil saat tes.
 
 Pemetaan tambahan yang bisa diisi tanpa mengubah kode:
 

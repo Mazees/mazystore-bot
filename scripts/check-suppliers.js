@@ -3,7 +3,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Suppliers } from '../src/suppliers.js';
 import { profileFrom, supplierTemplate } from '../src/supplier-profile.js';
-import { yonzappProfile } from '../src/supplier-presets.js';
 import { storeRequest } from '../src/store-service.js';
 import { decryptStock } from '../src/inventory.js';
 
@@ -138,12 +137,35 @@ const legacy=variants.find(v=>v.id==='gemini-plus-6bln');
 sqlite.prepare('UPDATE variants SET ready=1 WHERE id=?').run(legacy.id);
 const localOrder=await call('/orders','POST',data(legacy,'tg:105','local',undefined));
 assert.equal(localOrder.supplier_id,null);
-const yonzapp=profileFrom(JSON.stringify(yonzappProfile('iyz_test')));
+function nestedProfile(apiKey) {
+  const result={
+    state:'status',id:'order_id',success:'completed',pending:'processing',failed:'failed',
+    delivery:'accounts',deliveryItem:'data',skipItem:'replaced',requireItemCount:true,
+  };
+  return {
+    name:'Nested fixture',baseUrl:'https://nested.example.com',
+    authHeader:'Authorization',authPrefix:'Bearer ',apiKey,maxQuantity:20,
+    balance:{method:'GET',path:'/v1/me',amount:'balance'},
+    catalog:{
+      method:'GET',path:'/v1/products',items:'products',children:'variants',parentName:'name',
+      sku:'variant_id',name:'name',price:'price',stock:'stock',
+      tiers:'tiers',tierQuantity:'min_qty',tierPrice:'price',
+    },
+    purchase:{
+      ...result,method:'POST',path:'/v1/order',
+      body:{variant_id:'{{numericSku}}',qty:'{{quantity}}',max_price:'{{maxUnitPrice}}',ref:'{{reference}}'},
+      replayOnMissingId:true,rejectedStatuses:[400,401,403,404,409],
+    },
+    status:{...result,method:'GET',path:'/v1/order/{{providerId}}'},
+  };
+}
+
+const nested=profileFrom(JSON.stringify(nestedProfile('fixture')));
 const upstreamBodies=[];
 let upstreamCalls=0;
 let statusCalls=0;
 let mode='timeout';
-const yonz=new Suppliers(db,key,async(profile,step,params)=>{
+const nestedSupplier=new Suppliers(db,key,async(profile,step,params)=>{
   upstreamCalls++;
   const {url,payload}=supplierTemplate(profile,step,params);
   if (url.pathname==='/v1/me') return {balance:300000};
@@ -166,26 +188,26 @@ const yonz=new Suppliers(db,key,async(profile,step,params)=>{
     ...Array.from({length:5},(_,i)=>({data:'Barang '+(i+1)})),
   ]};
 });
-assert.deepEqual(await yonz.testProfile(yonzapp),{balance:300000,count:1});
+assert.deepEqual(await nestedSupplier.testProfile(nested),{balance:300000,count:1});
 assert.equal(upstreamCalls,2);
 assert.equal(upstreamBodies.length,0);
-await yonz.save('yonz',JSON.stringify(yonzapp));
-await yonz.link(legacy.id,legacy.version,'yonz','21',15000);
+await nestedSupplier.save('nested',JSON.stringify(nested));
+await nestedSupplier.link(legacy.id,legacy.version,'nested','21',15000);
 const linked=(await call('/catalog')).variants.find(item=>item.id===legacy.id);
-assert.equal((await yonz.quote(linked,5)).cost,65000);
-await assert.rejects(yonz.quote(linked,21),{code:'SUPPLIER_QUANTITY'});
-const yOrder=await call('/orders','POST',{...data(linked,'tg:106','yonz-order',await yonz.quote(linked,5)),quantity:5});
+assert.equal((await nestedSupplier.quote(linked,5)).cost,65000);
+await assert.rejects(nestedSupplier.quote(linked,21),{code:'SUPPLIER_QUANTITY'});
+const yOrder=await call('/orders','POST',{...data(linked,'tg:106','nested-order',await nestedSupplier.quote(linked,5)),quantity:5});
 sqlite.prepare("UPDATE orders SET status='processing' WHERE id=?").run(yOrder.id);
 const nextPoll=()=>sqlite.prepare("UPDATE orders SET supplier_checked_at=datetime('now','-60 seconds') WHERE id=?").run(yOrder.id);
-await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+await nestedSupplier.prepare(await call('/orders/'+yOrder.id),notify);
 assert.equal((await call('/orders/'+yOrder.id)).supplier_state,'uncertain');
 nextPoll();
-await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+await nestedSupplier.prepare(await call('/orders/'+yOrder.id),notify);
 assert.deepEqual(JSON.parse(upstreamBodies[0]),{variant_id:21,qty:5,max_price:13000,ref:yOrder.id});
 assert.equal(upstreamBodies[0],upstreamBodies[1]);
 assert.equal((await call('/orders/'+yOrder.id)).supplier_ref,'IY1301');
 nextPoll();
-await yonz.prepare(await call('/orders/'+yOrder.id),notify);
+await nestedSupplier.prepare(await call('/orders/'+yOrder.id),notify);
 assert.equal(upstreamBodies.length,2);
 assert.equal(statusCalls,1);
 const {parts:yParts}=await call('/deliveries/'+yOrder.id);
@@ -193,10 +215,34 @@ const delivery=decryptStock(yParts[0].payload,key);
 assert.match(delivery,/Barang 1\n\nBarang 2/);
 assert.equal(delivery.includes('Barang lama'),false);
 mode='reject';
-const yFail=await call('/orders','POST',data(linked,'tg:107','yonz-fail',await yonz.quote(linked,2)));
+const yFail=await call('/orders','POST',data(linked,'tg:107','nested-fail',await nestedSupplier.quote(linked,2)));
 sqlite.prepare("UPDATE orders SET status='processing' WHERE id=?").run(yFail.id);
-await yonz.prepare(await call('/orders/'+yFail.id),notify);
+await nestedSupplier.prepare(await call('/orders/'+yFail.id),notify);
 assert.equal((await call('/orders/'+yFail.id)).supplier_state,'attention');
-assert.equal((await yonz.viewBalance('yonz')).reserved,0);
-console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, Yonzapp template, and local orders passed.');
+assert.equal((await nestedSupplier.viewBalance('nested')).reserved,0);
+const tokenProfile=profileFrom(JSON.stringify({
+  ...profile,authHeader:undefined,
+  prepare:[{method:'POST',path:'/session',bodyType:'form',body:{key:'{{apiKey}}'},capture:{token:'data.token'}}],
+  balance:{...profile.balance,headers:{Authorization:'Bearer {{vars.token}}'},
+    before:[{method:'GET',path:'/account',headers:{Authorization:'Bearer {{vars.token}}'},capture:{account:'id'}}],
+    query:{account:'{{vars.account}}'}},
+}));
+const reads=[];
+const chained=new Suppliers(db,key,async (profile,step,params)=>{
+  const {url,payload,headers}=supplierTemplate(profile,step,params);
+  reads.push(url.pathname);
+  if (url.pathname==='/session') {
+    assert.equal(payload,'key=fixture');
+    assert.equal(headers['content-type'],'application/x-www-form-urlencoded');
+    return {data:{token:'signed-token'}};
+  }
+  assert.equal(headers.authorization,'Bearer signed-token');
+  if (url.pathname==='/account') return {id:'account &=1'};
+  assert.equal(url.searchParams.get('account'),'account &=1');
+  return {data:{balance:'45000'}};
+});
+assert.equal(await chained.readBalance(tokenProfile),45000);
+assert.deepEqual(reads,['/session','/account','/wallet']);
+assert.throws(()=>profileFrom(JSON.stringify({...nested,purchase:{...nested.purchase,body:{...nested.purchase.body,sku:'{{vars.token}}'}}})),/payload tetap sama/);
+console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, nested profiles, chained requests, and local orders passed.');
 sqlite.close();

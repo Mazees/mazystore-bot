@@ -47,13 +47,33 @@ export class Suppliers {
     return {balance,count:items.length};
   }
 
+  async run(profile,step,params={}) {
+    const values={...params};
+    try {
+      for (const request of [...(profile.prepare ?? []),...(step.before ?? [])]) {
+        const response=await this.call(profile,request,values);
+        for (const [name,path] of Object.entries(request.capture)) {
+          const value=field(response,path);
+          if (typeof value!=='string' && typeof value!=='boolean' && !Number.isFinite(value)) {
+            throw supplierFault('SUPPLIER_RESPONSE','Respons tidak memuat parameter untuk langkah berikutnya.');
+          }
+          values['vars.'+name]=value;
+        }
+      }
+    } catch(error) {
+      // A rejection during login or lookup does not establish whether an upstream purchase exists.
+      throw supplierFault(error.code || 'SUPPLIER_NETWORK','Langkah pendahuluan supplier gagal.');
+    }
+    return this.call(profile,step,values);
+  }
+
   async readBalance(profile) {
-    return moneyValue(field(await this.call(profile,profile.balance),profile.balance.amount));
+    return moneyValue(field(await this.run(profile,profile.balance),profile.balance.amount));
   }
 
   async catalog(profile) {
     const step=profile.catalog;
-    const rows=field(await this.call(profile,step),step.items);
+    const rows=field(await this.run(profile,step),step.items);
     if (!Array.isArray(rows)) throw supplierFault('SUPPLIER_RESPONSE','Daftar produk supplier tidak valid.');
     const list=step.children ? rows.flatMap(parent=>{
       const children=field(parent,step.children);
@@ -164,7 +184,7 @@ export class Suppliers {
 
     let ref=null;
     try {
-      const data=await this.call(profile,step,params);
+      const data=await this.run(profile,step,params);
       const upstream=String(field(data,step.state));
       const reference=step.id ? field(data,step.id) : null;
       if (typeof reference==='string' || Number.isSafeInteger(reference)) ref=String(reference).slice(0,200);

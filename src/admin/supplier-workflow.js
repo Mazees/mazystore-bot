@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { profileFrom, supplierFault } from '../supplier-profile.js';
-import { yonzappProfile } from '../supplier-presets.js';
 
 export const supplierBlocks = {
   connection:{label:'Koneksi',example:{name:'Nama Supplier',baseUrl:'https://supplier.example.com',authHeader:'Authorization',authPrefix:'Bearer ',apiKey:'ISI_KEY',maxQuantity:20}},
@@ -16,9 +15,14 @@ export const supplierFields = {
   purchase:{path:'Path',body:'Body JSON',state:'Field status',id:'Field ID order supplier',success:'Status berhasil',pending:'Status diproses',failed:'Status gagal',delivery:'Field hasil',deliveryItem:'Field isi barang',skipItem:'Field abaikan barang',requireItemCount:'Cek jumlah barang',replayOnMissingId:'Retry dengan referensi sama',rejectedStatuses:'Kode HTTP penolakan final'},
   status:{method:'Metode HTTP',path:'Path',body:'Body JSON',state:'Field status',id:'Field ID order supplier',success:'Status berhasil',pending:'Status diproses',failed:'Status gagal',delivery:'Field hasil',deliveryItem:'Field isi barang',skipItem:'Field abaikan barang',requireItemCount:'Cek jumlah barang'},
 };
-const jsonFields=new Set(['body','maxQuantity','orderFee','requireItemCount','replayOnMissingId','rejectedStatuses']);
+for (const [key,fields] of Object.entries(supplierFields)) {
+  if (key==='connection') continue;
+  Object.assign(fields,{headers:'Header tambahan',query:'Parameter query',bodyType:'Format body (json/form)'});
+  if (key!=='purchase' && key!=='status') fields.body='Body';
+}
+const jsonFields=new Set(['headers','query','body','maxQuantity','orderFee','requireItemCount','replayOnMissingId','rejectedStatuses']);
 
-const connectionFields=['name','baseUrl','apiKey','authHeader','authPrefix','maxQuantity','orderFee'];
+const connectionFields=['name','baseUrl','apiKey','authHeader','authPrefix','maxQuantity','orderFee','prepare'];
 const draftKey=owner=>'supplier:draft:'+owner;
 
 export class SupplierWorkflow {
@@ -38,20 +42,14 @@ export class SupplierWorkflow {
 
   replace(owner,id,block,input) {
     const draft=this.get(owner,id);
-    let profile;
-    if (block==='yonzapp') {
-      if (!/^iyz_[a-zA-Z0-9_-]+$/.test(input)) throw supplierFault('SUPPLIER_CONFIG','Masukkan API key Yonzapp yang diawali iyz_.');
-      profile=yonzappProfile(input);
-    } else {
-      let value;
-      try { value=JSON.parse(input); } catch { throw supplierFault('SUPPLIER_CONFIG','Isi blok dengan objek JSON yang valid.'); }
-      if (!value || typeof value!=='object' || Array.isArray(value) || !Object.hasOwn(supplierBlocks,block)) {
-        throw supplierFault('SUPPLIER_CONFIG','Isi blok dengan objek JSON yang sesuai.');
-      }
-      profile=block==='connection'
-        ? {...draft.profile,...Object.fromEntries(connectionFields.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))}
-        : {...draft.profile,[block]:value};
+    let value;
+    try { value=JSON.parse(input); } catch { throw supplierFault('SUPPLIER_CONFIG','Isi blok dengan objek JSON yang valid.'); }
+    if (!value || typeof value!=='object' || Array.isArray(value) || !Object.hasOwn(supplierBlocks,block)) {
+      throw supplierFault('SUPPLIER_CONFIG','Isi blok dengan objek JSON yang sesuai.');
     }
+    const profile=block==='connection'
+      ? {...draft.profile,...Object.fromEntries(connectionFields.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))}
+      : {...draft.profile,[block]:value};
     if (JSON.stringify(profile).length>10000) throw supplierFault('SUPPLIER_CONFIG','Konfigurasi maksimal 10.000 karakter.');
     this.local.authSet(draftKey(owner),{...draft,profile});
   }
@@ -77,6 +75,33 @@ export class SupplierWorkflow {
     } else {
       this.replace(owner,id,block,JSON.stringify(next));
     }
+  }
+
+  requests(owner,id,block) {
+    const {profile}=this.get(owner,id);
+    const steps=block==='connection' ? profile.prepare : profile[block]?.before;
+    return Array.isArray(steps) ? steps : [];
+  }
+
+  editRequest(owner,id,block,index,action,input) {
+    const steps=[...this.requests(owner,id,block)];
+    if (!Number.isInteger(index) || index<0 || index>steps.length || action!=='save' && index===steps.length) {
+      throw supplierFault('SUPPLIER_CONFIG','Langkah sudah berubah. Buka kembali blok supplier.');
+    }
+    if (action==='save') {
+      let value;
+      try { value=JSON.parse(input); } catch { throw supplierFault('SUPPLIER_CONFIG','Kirim request pendahuluan sebagai objek JSON.'); }
+      if (!value || typeof value!=='object' || Array.isArray(value)) throw supplierFault('SUPPLIER_CONFIG','Kirim request pendahuluan sebagai objek JSON.');
+      steps[index]=value;
+    } else if (action==='remove') steps.splice(index,1);
+    else {
+      const next=index+(action==='up' ? -1 : 1);
+      if (next<0 || next>=steps.length) return;
+      [steps[index],steps[next]]=[steps[next],steps[index]];
+    }
+    if (steps.length>3) throw supplierFault('SUPPLIER_CONFIG','Maksimal tiga request pendahuluan per blok.');
+    const {profile}=this.get(owner,id);
+    this.replace(owner,id,block,JSON.stringify(block==='connection' ? {prepare:steps} : {...profile[block],before:steps}));
   }
 
   configured(owner,id) { return profileFrom(JSON.stringify(this.get(owner,id).profile)); }
