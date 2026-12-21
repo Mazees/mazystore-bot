@@ -548,9 +548,11 @@ export class AdminNavigation {
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
+    const banner = !s.screen.startsWith('promotion') && s.screen !== 'giveawayDetail';
+    const card = ctx.message.menuCard;
     await this.menus.create(ctx.message.jid,{
-      edit:ctx.message.menuCard?.kind==='text' ? ctx.message.menuCard : undefined,
-      banner:false,
+      edit:(banner ? card?.assetKey==='menu-banner' : card?.kind==='text') ? card : undefined,
+      banner,
       page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',
       urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,
       keepLinks:s.screen==='giveawayDetail' || s.screen==='testimonials' || s.screen.startsWith('social') ||
