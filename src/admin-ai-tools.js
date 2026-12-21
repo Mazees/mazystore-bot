@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
+import { supplierPrices, listedPrice } from './catalog-prices.js';
 import { aiReadToolLabels } from './ai-markdown.js';
 import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } from './admin/actions.js';
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
@@ -93,7 +94,10 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
     {query:id,offset:{type:'integer',minimum:0}},[],async ({query='',offset=0})=>{
       const c=await api.catalog(), needle=query.toLowerCase();
       const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));
-      return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),total:rows.length,variants:rows.slice(offset,offset+30)};
+      const page=rows.slice(offset,offset+30);
+      const prices=await supplierPrices(api,page);
+      return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),
+        total:rows.length,variants:page.map(v=>({...v,price:listedPrice(v,prices)}))};
     });
   add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Isi photoRef untuk image atau saat menambah katalog dengan foto.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},photoRef},['action'],
     async (a,ctx)=>{

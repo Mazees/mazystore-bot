@@ -55,6 +55,9 @@ export class StoreApi {
     const previous=await this.db.prepare('SELECT * FROM orders WHERE request_key=? AND buyer=?').bind(data.key,data.buyer).first();
     if (previous) return previous;
     const quote=await this.suppliers.quote(variant,data.quantity);
+    if (variant.supplier_markup!=null && quote.total!==data.expectedTotal) {
+      throw new ApiError(409,'Harga supplier berubah. Periksa total terbaru sebelum melanjutkan.','SUPPLIER_PRICE_CHANGED');
+    }
     return this.call('/orders','POST',{...data,supplierQuote:quote});
   }
   order(id) { return this.call(`/orders/${encodeURIComponent(id)}`); }

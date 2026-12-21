@@ -7,10 +7,13 @@ import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 import { GiveawayNavigation } from './giveaway.js';
+import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock } from './catalog-prices.js';
 
 export const labels = statusLabels;
-const markUnavailable = (variant,label) => available(variant)>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
-const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
+const markUnavailable = (stock,label) => stock>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
+const orderFeeText = fee => fee>0?'\nBiaya pesanan: '+money(fee):'';
+const catalogPriceText = price => price==null?'Harga belum tersedia':money(price);
+const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}${orderFeeText(o.total-o.unit_price*o.quantity)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
 const expiredPayment = order => Boolean(order && (order.status==='awaiting_payment' || order.status==='awaiting_proof' && order.payment_method==='manual') && Date.now()>=paymentDeadline(order));
 
 export class BuyerNavigation {
@@ -103,10 +106,11 @@ export class BuyerNavigation {
     };
     const menu = async () => {
       const { categories, variants } = await api.catalog();
+      const previews=await supplierPrices(api,variants);
       const entries = categories.map(cat => {
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
-        const prices = rows.map(v => markUnavailable(v,`${v.name} · *${money(v.price)}*`)).join('\n');
-        const inStock=rows.some(v=>available(v)>0);
+        const prices = rows.map(v => markUnavailable(listedStock(v,previews),`${v.name} · *${catalogPriceText(listedPrice(v,previews))}*`)).join('\n');
+        const inStock=rows.some(v=>listedStock(v,previews)>0);
         return { type: 'category', id: cat.id, button: 'Katalog', inStock, label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
       });
       if (!entries.length) entries.push({type:'home',label:'Belum ada produk',button:'Katalog'});
@@ -118,7 +122,11 @@ export class BuyerNavigation {
       const cat = catalog.categories.find(row => row.id === categoryId);
       if (!cat) return menu();
       const rows = catalog.variants.filter(v => v.category_id === categoryId && !v.archived);
-      const entries = rows.map(v => ({ type: 'variant', id: v.id, inStock:available(v)>0, label: markUnavailable(v,`${v.name}\n${money(v.price)}${v.delivery_mode==='auto'?' · Stok: '+available(v):available(v)>0?' · Ready':''}`) }));
+      const previews=await supplierPrices(api,rows);
+      const entries = rows.map(v => {
+        const stock=listedStock(v,previews);
+        return {type:'variant',id:v.id,inStock:stock>0,label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
+      });
       entries.push({ type: 'home', label: 'Kembali ke katalog' }, { type: 'help', label: 'Hubungi admin' });
       const picture=this.local.authGet('catalog-image:'+categoryId);
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
@@ -133,7 +141,13 @@ export class BuyerNavigation {
       const limit = await quantityLimit(v);
       if (!limit) { await menu(); return info('Varian sedang Kosong. Pilih produk lain.'); }
       const amount = Math.max(1,Math.min(limit,Number.isSafeInteger(state.quantity)?state.quantity:1));
-      const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,quantity:amount,price:v.price,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
+      let price={unit:v.price,total:v.price*amount,fee:0};
+      if (hasSupplierMarkup(v)) {
+        try { price=await api.suppliers.preview(v,amount); }
+        catch(error) { return info(error.message); }
+        if (price.total<1) return info('Harga varian supplier belum tersedia.');
+      }
+      const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,quantity:amount,price:v.price,expectedTotal:price.total,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
       await save(cart);
       const entries = custom ? [
         {type:'quantitySet',quantity:amount,label:'Kembali ke jumlah',row:0},
@@ -149,7 +163,7 @@ export class BuyerNavigation {
       ];
       return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',layout:'quantity',view:cart,options:entries,edit:message.menuCard,question:renderMessage('MAZY STORE | JUMLAH',[
         notice,
-        'Produk: '+(catalog.categories.find(cat=>cat.id===v.category_id)?.name || '')+'\nVarian: '+v.name+'\nHarga satuan: '+money(v.price)+'\nJumlah: *'+amount+'*\nTotal: *'+money(v.price*amount)+'*\n'+availability(v),
+        'Produk: '+(catalog.categories.find(cat=>cat.id===v.category_id)?.name || '')+'\nVarian: '+v.name+'\nHarga satuan: '+money(price.unit)+orderFeeText(price.fee)+'\nJumlah: *'+amount+'*\nTotal: *'+money(price.total)+'*\n'+(hasSupplierMarkup(v) ? 'Stok: '+price.stock : availability(v)),
         '*Deskripsi*\n'+v.terms,
         custom?'Ketik kuantitas 1–'+limit+' di chat.':'Atur jumlah dengan tombol - / +, lalu pilih Lanjut bayar. Untuk mengetik jumlah, pilih Masukkan kuantitas custom.',
       ])});
@@ -172,9 +186,9 @@ export class BuyerNavigation {
       if(v.price!==state.price || v.terms!==state.terms || (v.delivery_mode || 'manual')!==state.deliveryMode)return quantity(state,'Harga atau deskripsi berubah. Periksa rincian terbaru sebelum melanjutkan.');
       let order;
       try {
-        order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')},v);
+        order=await api.createOrder({key:event,buyer:c.buyer,variantId:v.id,quantity:state.quantity,expectedPrice:state.price,expectedTotal:state.expectedTotal,expectedTerms:state.terms,expectedDeliveryMode:state.deliveryMode,qrisVersion:createHash('sha256').update(this.config.qris).digest('hex')},v);
       } catch(error) {
-        if (['SUPPLIER_UNAVAILABLE','SUPPLIER_QUANTITY'].includes(error.code)) return quantity(state,error.message);
+        if (['SUPPLIER_UNAVAILABLE','SUPPLIER_QUANTITY','SUPPLIER_PRICE_CHANGED'].includes(error.code)) return quantity(state,error.message);
         throw error;
       }
       await showPayment(order);

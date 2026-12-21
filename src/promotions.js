@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { available } from './inventory.js';
+import { supplierPrices, listedPrice, listedStock } from './catalog-prices.js';
 import { money } from './admin/render.js';
 import { Testimonials } from './testimonials.js';
 
@@ -17,7 +17,10 @@ export class Promotions {
   async content(draft) {
     const catalog = await this.api.catalog(), category = catalog.categories.find(c=>c.id===draft.categoryId);
     if (!category) throw new Error('Katalog sudah dihapus. Pilih katalog lain.');
-    const variants = catalog.variants.filter(v=>v.category_id===category.id && !v.archived && available(v)>0).sort((a,b)=>a.price-b.price || a.name.localeCompare(b.name,'id',{sensitivity:'base'}) || String(a.id).localeCompare(String(b.id)));
+    const rowsForCategory=catalog.variants.filter(v=>v.category_id===category.id && !v.archived);
+    const previews=await supplierPrices(this.api,rowsForCategory);
+    const variants=rowsForCategory.map(v=>({id:v.id,name:v.name,price:listedPrice(v,previews),stock:listedStock(v,previews)}))
+      .filter(v=>v.stock>0).sort((a,b)=>a.price-b.price || a.name.localeCompare(b.name,'id',{sensitivity:'base'}) || String(a.id).localeCompare(String(b.id)));
     if (!variants.length) throw new Error('Tidak ada varian tersedia untuk dipromosikan.');
     const username = this.transport.client?.me?.username;
     if (!username) throw new Error('Username bot belum tersedia. Coba lagi setelah bot terhubung.');
@@ -32,7 +35,7 @@ export class Promotions {
       if(candidate.length<=1024){caption=candidate;break;}
     }
     if(!caption)throw new Error('Deskripsi terlalu panjang untuk caption. Pendekkan deskripsi tambahan.');
-    const snapshot=createHash('sha256').update(JSON.stringify({name:category.name,variants:variants.map(v=>({id:v.id,name:v.name,price:v.price,stock:available(v)})),username})).digest('hex');
+    const snapshot=createHash('sha256').update(JSON.stringify({name:category.name,variants,username})).digest('hex');
     return {caption,markup,snapshot};
   }
   async preview(id, owner) {

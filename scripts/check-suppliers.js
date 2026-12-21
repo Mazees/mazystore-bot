@@ -7,6 +7,8 @@ import { storeRequest } from '../src/store-service.js';
 import { decryptStock } from '../src/inventory.js';
 import { supplierExampleProfile, supplierFields } from '../src/admin/supplier-workflow.js';
 
+import { supplierPrices, listedPrice } from '../src/catalog-prices.js';
+import { StoreApi } from '../src/api.js';
 import { supplierFieldHelp } from '../src/admin/supplier-help.js';
 
 assert.doesNotThrow(()=>profileFrom(JSON.stringify(supplierExampleProfile)));
@@ -59,14 +61,17 @@ const profile={
 };
 assert.throws(()=>profileFrom(JSON.stringify({...profile,baseUrl:'https://127.0.0.1'})),/origin HTTPS/);
 
-let balance=100000, purchases=0, checks=0, upstreamFailure=false;
+let balance=100000, purchases=0, checks=0, upstreamFailure=false, liveUnit=24000, catalogRequests=0;
 const notifications=[];
 const supplier=new Suppliers(db,key,async(_profile,step,params)=>{
   if (step.path==='/wallet') return {data:{balance}};
-  if (step.path==='/products') return {data:{items:[
-    {code:'sku-1',name:'Varian pemasok',unit:24000,fee:1000,stock:10},
-    {code:'sku-2',name:'Varian lain',unit:24000,fee:1000,stock:10},
-  ]}};
+  if (step.path==='/products') {
+    catalogRequests++;
+    return {data:{items:[
+      {code:'sku-1',name:'Varian pemasok',unit:liveUnit,fee:1000,stock:10},
+      {code:'sku-2',name:'Varian lain',unit:liveUnit,fee:1000,stock:10},
+    ]}};
+  }
   assert.match(params.reference,/^MZ-/);
   if (step.path==='/orders') {
     purchases++;
@@ -79,8 +84,8 @@ const supplier=new Suppliers(db,key,async(_profile,step,params)=>{
 await supplier.save('s1',JSON.stringify(profile));
 assert.equal((await supplier.get('s1')).payload.includes('fixture'),false);
 const firstVariant='gpt-plus-private', secondVariant='gpt-plus-sharing';
-await supplier.link(firstVariant,0,'s1','sku-1',26000);
-await supplier.link(secondVariant,0,'s1','sku-2',26000);
+await supplier.link(firstVariant,0,'s1','sku-1',5000);
+await supplier.link(secondVariant,0,'s1','sku-2',5000);
 const {variants}=await call('/catalog');
 const v1=variants.find(v=>v.id===firstVariant);
 const v2=variants.find(v=>v.id===secondVariant);
@@ -89,10 +94,27 @@ const quote2=await supplier.quote(v2,2);
 assert.equal(quote1.cost,50500);
 const data=(variant,buyer,requestKey,supplierQuote)=>({
   key:requestKey,buyer,variantId:variant.id,quantity:2,qrisVersion:'test',
-  expectedPrice:variant.price,expectedTerms:variant.terms,expectedDeliveryMode:'manual',supplierQuote,
+  expectedPrice:variant.price,expectedTotal:supplierQuote?.total,expectedTerms:variant.terms,expectedDeliveryMode:'manual',supplierQuote,
 });
+const requestsBefore=catalogRequests;
+assert.equal(listedPrice(v1,await supplierPrices({suppliers:supplier},[v1,v2])),30500);
+assert.equal(catalogRequests,requestsBefore+1);
+liveUnit=25000;
+assert.equal(listedPrice(v1,await supplierPrices({suppliers:supplier},[v1,v2])),31500);
+assert.equal(sqlite.prepare('SELECT price FROM variants WHERE id=?').get(v1.id).price,v1.price);
+const store=new StoreApi({dataKey:key});
+store.db=db;
+store.suppliers=supplier;
+await assert.rejects(store.createOrder(data(v1,'tg:101','stale-price',quote1),v1),{code:'SUPPLIER_PRICE_CHANGED'});
+liveUnit=24000;
 const first=await call('/orders','POST',data(v1,'tg:101','first',quote1));
-assert.equal(first.total,v1.price*2);
+liveUnit=25000;
+assert.equal(listedPrice(v1,await supplierPrices({suppliers:supplier},[v1])),31500);
+assert.equal((await call('/orders/'+first.id)).total,60500);
+liveUnit=24000;
+assert.equal(first.total,60500);
+assert.equal(first.unit_price,30000);
+assert.equal(first.supplier_unit_cost,24000);
 assert.equal(first.supplier_cost,50500);
 assert.deepEqual(await supplier.viewBalance('s1'),{balance:100000,reserved:50500,available:49500});
 await assert.rejects(call('/orders','POST',data(v2,'tg:102','second',quote2)),{code:'SUPPLIER_UNAVAILABLE'});
@@ -135,6 +157,11 @@ assert.equal(checks,1);
 assert.equal((await call('/orders/'+third.id)).supplier_state,'delivered');
 
 const fourth=await call('/orders','POST',data(v1,'tg:104','fourth',await supplier.quote(v1,2)));
+await supplier.setMarkup(v1.id,v1.version,7000);
+const repriced=(await call('/catalog')).variants.find(v=>v.id===v1.id);
+assert.equal((await supplier.preview(repriced,2)).total,64500);
+assert.equal((await call('/orders/'+fourth.id)).total,60500);
+
 sqlite.prepare("UPDATE orders SET status='processing' WHERE id=?").run(fourth.id);
 balance=50000;
 await supplier.prepare(await call('/orders/'+fourth.id),notify);
@@ -200,7 +227,7 @@ assert.deepEqual(await nestedSupplier.testProfile(nested),{balance:300000,count:
 assert.equal(upstreamCalls,2);
 assert.equal(upstreamBodies.length,0);
 await nestedSupplier.save('nested',JSON.stringify(nested));
-await nestedSupplier.link(legacy.id,legacy.version,'nested','21',15000);
+await nestedSupplier.link(legacy.id,legacy.version,'nested','21',3000);
 const linked=(await call('/catalog')).variants.find(item=>item.id===legacy.id);
 assert.equal((await nestedSupplier.quote(linked,5)).cost,65000);
 await assert.rejects(nestedSupplier.quote(linked,21),{code:'SUPPLIER_QUANTITY'});

@@ -186,6 +186,7 @@ export async function storeRequest(db, pathName, method, body) {
       if (current.supplier_id) fail(409,'Lepaskan supplier sebelum mengubah penyerahan.');
       await update('delivery_mode=?',v.deliveryMode);
     } else if (v.mode === 'price') {
+      if (current.supplier_markup!=null) fail(409,'Harga jual dihitung dari supplier. Gunakan Ubah keuntungan.');
       if (!Number.isSafeInteger(v.price) || v.price < 1 || v.price > 9999999999) fail(400, 'Harga tidak valid.');
       await update('price=?', v.price);
     } else if (v.mode === 'ready') {
@@ -224,20 +225,24 @@ export async function storeRequest(db, pathName, method, body) {
       const orderId = `MZ-${(await hash(data.key)).slice(0, 16).toUpperCase()}`;
       const quote=data.supplierQuote;
       try {
-        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode,payment_method,supplier_id,supplier_sku,supplier_cost,supplier_state)
-          SELECT ?,?,?,v.id,c.name,v.name,v.terms,v.price,?,v.price * ?,'awaiting_payment',?,v.delivery_mode,CASE WHEN (SELECT enabled FROM payment_settings WHERE id=1)=1 THEN 'autogopay' ELSE 'manual' END,
-          v.supplier_id,v.supplier_sku,?,CASE WHEN v.supplier_id IS NOT NULL THEN 'reserved' END
+        await sql(db, `INSERT INTO orders(id,request_key,buyer,variant_id,product,variant,terms,unit_price,quantity,total,status,qris_version,delivery_mode,payment_method,supplier_id,supplier_sku,supplier_cost,supplier_state,supplier_unit_cost)
+          SELECT ?,?,?,v.id,c.name,v.name,v.terms,CASE WHEN v.supplier_markup IS NULL THEN v.price ELSE ? END,?,
+          CASE WHEN v.supplier_markup IS NULL THEN v.price * ? ELSE ? END,'awaiting_payment',?,v.delivery_mode,CASE WHEN (SELECT enabled FROM payment_settings WHERE id=1)=1 THEN 'autogopay' ELSE 'manual' END,
+          v.supplier_id,v.supplier_sku,?,CASE WHEN v.supplier_id IS NOT NULL THEN 'reserved' END,?
           FROM variants v JOIN categories c ON c.id=v.category_id WHERE v.id=? AND c.deleted=0 AND (v.delivery_mode='auto' OR v.ready=1) AND v.archived=0 AND v.price=? AND v.terms=? AND (? IS NULL OR v.delivery_mode=?)
           AND v.supplier_id IS ?
           AND (v.supplier_id IS NULL OR (
-            v.supplier_sku=? AND ?>=0 AND ? <= v.supplier_max_cost * ?
+            v.supplier_sku=? AND ?>=0 AND v.supplier_markup IS ?
+            AND (v.supplier_markup IS NULL AND ? <= v.supplier_max_cost * ?
+              OR v.supplier_markup IS NOT NULL AND ? > 0 AND ? = ? + v.supplier_markup * ?)
             AND EXISTS(SELECT 1 FROM supplier_profiles WHERE id=v.supplier_id AND revision=?)
             AND ? >= ? + COALESCE((SELECT SUM(supplier_cost) FROM orders WHERE supplier_id=v.supplier_id
               AND supplier_state IN ('reserved','sending','checking','uncertain') AND status NOT IN ('cancelled','completed','refunded')),0)
           ))`,
-        orderId, data.key, data.buyer, data.quantity, data.quantity, data.qrisVersion,quote?.cost ?? null,
+        orderId,data.key,data.buyer,quote?.unit ?? null,data.quantity,data.quantity,data.expectedTotal ?? null,data.qrisVersion,quote?.cost ?? null,quote?.costUnit ?? null,
         data.variantId, data.expectedPrice, data.expectedTerms, data.expectedDeliveryMode || null, data.expectedDeliveryMode || null,
-        quote?.id ?? null,quote?.sku ?? null,quote?.cost ?? null,quote?.cost ?? null,data.quantity,quote?.revision ?? null,quote?.balance ?? null,quote?.cost ?? null).run();
+        quote?.id ?? null,quote?.sku ?? null,quote?.cost ?? null,quote?.markup ?? null,quote?.cost ?? null,data.quantity,
+        data.expectedTotal ?? null,data.expectedTotal ?? null,quote?.cost ?? null,data.quantity,quote?.revision ?? null,quote?.balance ?? null,quote?.cost ?? null).run();
       } catch (error) {
         const retry = await sql(db, 'SELECT * FROM orders WHERE request_key=?', data.key).first();
         if (retry) return retry;

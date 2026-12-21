@@ -19,7 +19,7 @@ export const supplierPropertyHelp = {
   children:'Jalur ke array varian di dalam setiap produk. Isi variants untuk struktur products[].variants[]. Kosongkan jika daftar sudah berupa varian.',
   parentName:'Field nama pada produk induk, misalnya name. Digabung dengan nama varian ketika memakai children.',
   sku:'Field ID varian yang digunakan saat membeli, misalnya variant_id. Saat menautkan katalog, pilih ID varian supplier tersebut.',
-  price:'Field modal per unit dalam rupiah, misalnya price. Harga jual buyer diatur terpisah pada varian Mazy.',
+  price:'Field modal per unit dalam rupiah, misalnya price. Mazy menambahkan biaya dan untung varian untuk menghitung harga jual buyer.',
   stock:'Field jumlah stok yang siap dikirim, misalnya stock. Gunakan field yang berisi angka jumlah unit.',
   unitFee:'Field biaya tambahan per unit dalam rupiah. Jika tidak ada, kosongkan.',
   tiers:'Jalur ke array harga grosir dalam satu varian, misalnya tiers. Isi juga tierQuantity dan tierPrice.',

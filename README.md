@@ -187,7 +187,7 @@ Di Telegram, buka **Admin → Pengaturan → Supplier API → Tambah supplier**.
 ```
 
 - Gunakan **Cek saldo** untuk melihat saldo deposit, cadangan Mazy, dan sisa yang tersedia. `balance.amount` harus menunjuk saldo yang bisa dibelanjakan. Masukkan `unitFee` pada pemetaan katalog jika API menampilkan biaya tambahan per unit. Gunakan `orderFee` untuk biaya tetap per transaksi.
-- Buka detail varian manual, tekan **Hubungkan supplier**, pilih profil, lalu kirim SKU dan batas modal rata-rata per unit pada dua baris. Checkout tetap memakai harga jual Mazy. Catatan katalog **Ready** berarti varian aktif, sedangkan stok dan saldo upstream diperiksa setiap checkout.
+- Buka detail varian manual, tekan **Hubungkan supplier**, pilih profil, lalu kirim SKU dan untung per unit pada dua baris. Daftar katalog menghitung harga langsung dari modal supplier, biaya, dan untung. Nominal transaksi dikunci saat checkout. Catatan katalog **Ready** berarti varian aktif, sedangkan stok dan saldo upstream diperiksa setiap checkout.
 - Path boleh memakai query string. Nilai dinamis di path akan di-encode dan nilai `{{quantity}}` di body JSON dikirim sebagai angka. `{{apiKey}}` juga tersedia di body JSON untuk supplier yang meminta key di payload.
 - API pembelian harus menerima referensi Mazy dan API status harus bisa mencari referensi yang sama meski ID transaksi supplier belum diketahui. Petakan `failed` hanya ke status gagal final tanpa pemenuhan. Respons tidak ditemukan atau timeout tetap diperiksa lewat endpoint status dan tidak memicu pembelian ulang.
 - Pemetaan `delivery` harus menghasilkan teks atau array teks berisi semua barang untuk pesanan itu, maksimal 3.400 karakter setelah digabung. Bot mengirimkannya hanya ke chat buyer setelah pembayaran terverifikasi.
@@ -197,7 +197,7 @@ Di Telegram, buka **Admin → Pengaturan → Supplier API → Tambah supplier**.
 
 Buka **Admin → Pengaturan → Supplier API → Tambah supplier → Susun alur supplier**. Isi **Koneksi**, **Saldo**, **Katalog**, **Buat pesanan**, dan **Cek status & hasil** melalui tombol. Setiap blok bisa diedit per field, ditempel sebagai JSON, atau dimuat sekaligus lewat **Impor Profil JSON**.
 
-Gunakan **Tes Saldo & Katalog** untuk memanggil alur saldo dan katalog. Setelah profil disimpan, buka detail varian Mazy, tekan **Hubungkan supplier**, lalu pilih SKU dan isi batas modal. Harga jual tetap di katalog Mazy.
+Gunakan **Tes Saldo & Katalog** untuk memanggil alur saldo dan katalog. Setelah profil disimpan, buka detail varian Mazy, tekan **Hubungkan supplier**, lalu pilih SKU dan isi untung per unit. Harga jual dihitung dari modal supplier dan biaya, ditambah untung.
 
 #### Request pendahuluan
 

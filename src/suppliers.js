@@ -105,50 +105,98 @@ export class Suppliers {
     return price;
   }
 
-  async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap},quantity,maxTotal=cap*quantity) {
-    const entry=await this.get(id);
-    if (!entry) throw unavailable();
+  pricing(profile,items,sku,quantity,markup) {
+    if (quantity>(profile.maxQuantity ?? 100)) {
+      throw supplierFault('SUPPLIER_QUANTITY','Jumlah maksimal '+profile.maxQuantity+' unit per pesanan untuk varian ini.');
+    }
+    const matches=items.filter(item=>item.sku===sku);
+    if (matches.length!==1) throw unavailable();
+    const step=profile.catalog;
+    const {row}=matches[0];
+    const costUnit=this.unitPrice(row,step,quantity);
+    const unitFee=step.unitFee ? moneyValue(field(row,step.unitFee)) : 0;
+    const fee=profile.orderFee ?? 0;
+    const cost=(costUnit+unitFee)*quantity+fee;
+    const unit=costUnit+unitFee+markup;
+    const total=unit*quantity+fee;
+    const stock=moneyValue(field(row,step.stock));
+    if (!Number.isSafeInteger(cost) || !Number.isSafeInteger(total) || unit>9999999999) throw unavailable();
+    return {costUnit,cost,unit,fee,total,stock};
+  }
+
+  async previews(variants) {
+    const suppliers=new Map();
+    for (const variant of variants) if (variant.supplier_id && variant.supplier_markup!=null) {
+      if (!suppliers.has(variant.supplier_id)) suppliers.set(variant.supplier_id,[]);
+      suppliers.get(variant.supplier_id).push(variant);
+    }
+    const results=new Map();
+    // One fresh catalog fetch per supplier for this view. Quotes are never persisted as catalog prices.
+    await Promise.all([...suppliers].map(async ([id,rows])=>{
+      try {
+        const profile=this.decode(await this.get(id));
+        const items=await this.catalog(profile);
+        for (const variant of rows) {
+          try { results.set(variant.id,this.pricing(profile,items,variant.supplier_sku,1,variant.supplier_markup)); }
+          catch { /* A missing SKU must not display an old price. */ }
+        }
+      } catch { /* Keep other suppliers and local variants visible. */ }
+    }));
+    return results;
+  }
+
+  async preview(variant,quantity) {
     try {
-      const profile=this.decode(entry);
-      if (quantity>(profile.maxQuantity ?? 100)) {
-        throw supplierFault('SUPPLIER_QUANTITY','Jumlah maksimal '+profile.maxQuantity+' unit per pesanan untuk varian ini.');
-      }
-      const [items,balance]=await Promise.all([this.catalog(profile),this.readBalance(profile)]);
-      const matches=items.filter(item=>item.sku===sku);
-      if (matches.length!==1) throw unavailable();
-      const step=profile.catalog;
-      const {row}=matches[0];
-      const unit=this.unitPrice(row,step,quantity);
-      const unitFee=step.unitFee ? moneyValue(field(row,step.unitFee)) : 0;
-      const cost=(unit+unitFee)*quantity+(profile.orderFee ?? 0);
-      if (moneyValue(field(row,step.stock))<quantity || !Number.isSafeInteger(cost) || cost>maxTotal || balance<cost) throw unavailable();
-      return {id,sku,cost,balance,revision:entry.revision};
+      const profile=this.decode(await this.get(variant.supplier_id));
+      return this.pricing(profile,await this.catalog(profile),variant.supplier_sku,quantity,variant.supplier_markup);
     } catch(error) {
       if (error.code==='SUPPLIER_QUANTITY') throw error;
       throw unavailable();
     }
   }
 
-  async link(variantId,version,supplierId,sku,cap) {
+  async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap,supplier_markup:markup},quantity,maxTotal=markup==null ? cap*quantity : Infinity) {
+    const entry=await this.get(id);
+    if (!entry) throw unavailable();
+    try {
+      const profile=this.decode(entry);
+      const [items,balance]=await Promise.all([this.catalog(profile),this.readBalance(profile)]);
+      const price=this.pricing(profile,items,sku,quantity,markup ?? 0);
+      if (price.stock<quantity || price.cost>maxTotal || balance<price.cost || markup!=null && price.total<1) throw unavailable();
+      return {...price,id,sku,markup:markup ?? null,balance,revision:entry.revision};
+    } catch(error) {
+      if (error.code==='SUPPLIER_QUANTITY') throw error;
+      throw unavailable();
+    }
+  }
+
+  async link(variantId,version,supplierId,sku,markup) {
     if (supplierId) {
-      if (typeof sku!=='string' || !sku || sku.length>200 || !Number.isSafeInteger(cap) || cap<1 || cap>9999999999) {
-        throw supplierFault('SUPPLIER_CONFIG','Isi SKU dan batas modal per unit dalam rupiah.');
+      if (typeof sku!=='string' || !sku || sku.length>200 || !Number.isSafeInteger(markup) || markup<0 || markup>9999999999) {
+        throw supplierFault('SUPPLIER_CONFIG','Isi SKU dan untung per unit dalam rupiah.');
       }
       const profile=await this.get(supplierId);
       if (!profile || !(await this.catalog(this.decode(profile))).some(item=>item.sku===sku)) {
         throw supplierFault('SUPPLIER_CONFIG','SKU tidak ditemukan di katalog supplier.');
       }
     }
-    const result=await this.sql(`UPDATE variants SET supplier_id=?,supplier_sku=?,supplier_max_cost=?,ready=?,version=version+1
-      WHERE id=? AND version=? AND archived=0 AND delivery_mode='manual'`,supplierId,sku,cap,supplierId ? 1 : 0,variantId,version).run();
+    const result=await this.sql(`UPDATE variants SET supplier_id=?,supplier_sku=?,supplier_markup=?,supplier_max_cost=NULL,ready=?,version=version+1
+      WHERE id=? AND version=? AND archived=0 AND delivery_mode='manual'`,supplierId,sku,markup,supplierId ? 1 : 0,variantId,version).run();
     if (!result.meta.changes) throw supplierFault('SUPPLIER_CONFIG','Varian berubah atau masih memakai stok otomatis lokal.');
+  }
+
+  async setMarkup(variantId,version,markup) {
+    if (!Number.isSafeInteger(markup) || markup<0 || markup>9999999999) throw supplierFault('SUPPLIER_CONFIG','Isi untung per unit dalam rupiah.');
+    const result=await this.sql(`UPDATE variants SET supplier_markup=?,supplier_max_cost=NULL,version=version+1
+      WHERE id=? AND version=? AND archived=0 AND supplier_id IS NOT NULL`,markup,variantId,version).run();
+    if (!result.meta.changes) throw supplierFault('SUPPLIER_CONFIG','Varian berubah. Buka detail terbaru.');
   }
 
   async prepare(order,notify) {
     const row=await this.get(order.supplier_id);
     const profile=this.decode(row);
     const params={sku:order.supplier_sku,quantity:order.quantity,reference:order.id,
-      maxUnitPrice:Math.floor(order.supplier_cost/order.quantity)};
+      maxUnitPrice:order.supplier_unit_cost ?? Math.floor(order.supplier_cost/order.quantity)};
     if (/^\d+$/.test(params.sku) && Number.isSafeInteger(Number(params.sku))) params.numericSku=Number(params.sku);
     if (order.supplier_ref) params.providerId=order.supplier_ref;
     let step=profile.status;

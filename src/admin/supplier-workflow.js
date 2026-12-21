@@ -23,7 +23,7 @@ export const supplierGuide = [
   '2. **Koneksi** memuat nama profil, domain HTTPS, dan autentikasi. Masukkan API key hanya di chat pribadi admin.',
   '3. **Saldo** memetakan saldo deposit yang bisa dibelanjakan. **Katalog** memetakan daftar produk, SKU, modal, dan stok. Jika varian ada di dalam produk, isi juga field daftar varian.',
   '4. **Buat pesanan** mengirim SKU, jumlah, dan referensi Mazy. **Cek status & hasil** memeriksa hasil lewat referensi Mazy atau ID transaksi supplier, lalu mengambil barang saat berhasil.',
-  '5. Tekan **Tes Saldo & Katalog** dan simpan profil. Buka detail varian Mazy → **Hubungkan supplier**, pilih SKU, lalu masukkan batas modal per unit termasuk biaya. Harga jual diatur di varian Mazy.',
+  '5. Tekan **Tes Saldo & Katalog** dan simpan profil. Buka detail varian Mazy → **Hubungkan supplier**, pilih SKU, lalu masukkan untung per unit dalam rupiah. Harga jual dihitung saat daftar katalog dibuka dari harga supplier, biaya, dan untung.',
   'Gunakan **Request pendahuluan** untuk autentikasi atau lookup. Hasilnya bisa dipakai oleh request berikutnya. Checkout mencadangkan modal. Pembelian ke supplier baru dikirim setelah pembayaran buyer terverifikasi.',
 ].join('\n\n');
 
