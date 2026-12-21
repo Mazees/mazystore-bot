@@ -54,7 +54,7 @@ Order otomatis mengalokasikan stok saat checkout, mengirim satu unit per pesan, 
 
 ## Chat dan Klaim
 
-Buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot izin **Kelola Topik** sebagai admin. Salin link undangan grup dari profil grup, lalu tempel di **Admin → Chat & Klaim → Atur Forum Bantuan**. Jika Telegram meminta konfirmasi, tekan **Pilih Grup Bantuan** dan pilih grup tersebut. Pengaturan forum yang sudah aktif dan variabel `TICKET_FORUM_ID` tetap bisa dipakai.
+Buat supergrup Telegram privat khusus admin, aktifkan **Topik**, dan beri bot izin **Kelola Topik** sebagai admin. Salin link undangan grup dari profil grup, lalu tempel di **Admin → Pengaturan → Forum Bantuan Buyer → Atur Forum Bantuan**. Jika Telegram meminta konfirmasi, tekan **Pilih Grup Bantuan** dan pilih grup tersebut. Pengaturan forum yang sudah aktif dan variabel `TICKET_FORUM_ID` tetap bisa dipakai.
 
 Setiap buyer memakai satu topik dengan nama tampilan Telegram. Bot memakai **@username** atau ID Telegram sebagai cadangan. Saat buyer mengirim pesan bantuan, bot memperbarui judul topik jika nama tampilannya berubah. Ikon topik mengikuti tampilan bawaan Telegram. Topik dibuat saat buyer memilih **Hubungi Admin**, **Laporkan Masalah**, atau **Klaim Pesanan**. Bot memakai salah satu topik lama buyer jika tersedia. Pesan lama tetap berada di topik asalnya.
 
@@ -82,11 +82,11 @@ Stok Tersedia dapat diedit, dihapus satuan, atau melalui Hapus semua stok tersed
 
 Broadcast menerima teks atau foto dengan caption opsional maksimal 2000 karakter. Foto maksimal 5 MB. Menu menampilkan jumlah pelanggan Telegram dan antrean saat ini; nomor admin/bot dan pelanggan WA dikecualikan. Telegram hanya dapat menghubungi pelanggan yang sudah memulai percakapan dengan bot.
 
-Promosikan satu katalog melalui Admin → Kelola katalog → pilih katalog → Promosikan katalog. Kirim foto untuk setiap promosi, lalu deskripsi tambahan maksimal 500 karakter atau pilih Lewati. Pratinjau menampilkan varian tersedia dari harga termurah ke termahal dengan judul READY ALL VARIANT [NAMA KATALOG] TERMURAH serta tombol ORDER SEKARANG menuju katalog tersebut di bot. Pilih Saluran, Broadcast pelanggan, atau Keduanya. Status autotesti tidak membatasi promosi ke channel. Caption tetap satu foto, maksimal 1024 karakter; varian yang tidak muat dapat dilihat melalui bot. Harga/stok yang berubah meminta pratinjau baru. Satu draft hanya dikirim sekali; Kembali/Beranda membatalkan draft.
+Promosikan satu katalog melalui Admin → Katalog → pilih katalog → Promosikan katalog. Kirim foto untuk setiap promosi, lalu deskripsi tambahan maksimal 500 karakter atau pilih Lewati. Pratinjau menampilkan varian tersedia dari harga termurah ke termahal dengan judul READY ALL VARIANT [NAMA KATALOG] TERMURAH serta tombol ORDER SEKARANG menuju katalog tersebut di bot. Pilih Saluran, Broadcast pelanggan, atau Keduanya. Status autotesti tidak membatasi promosi ke channel. Caption tetap satu foto, maksimal 1024 karakter; varian yang tidak muat dapat dilihat melalui bot. Harga/stok yang berubah meminta pratinjau baru. Satu draft hanya dikirim sekali; Kembali/Beranda membatalkan draft.
 
 File ID Telegram dipakai ulang untuk gambar broadcast, banner, dan testimoni. Antrean disimpan terenkripsi, bertahan setelah restart, memakai jeda minimal 100 ms antarpercobaan broadcast (maksimal 10 penerima/detik, bergantung latensi Telegram), dan mendahulukan transaksi. `retry_after` dihormati; pelanggan yang memblokir bot tidak menahan pelanggan lain. Sisa antrean dapat dihentikan. Kiriman meragukan memerlukan pemeriksaan sebelum retry manual.
 
-Buka Admin → Channel & Grup untuk menambah tujuan wajib gabung, melihat atau menghapus tujuan, dan memilih Channel Utama. Bot harus menjadi admin serta bisa memeriksa anggota sebelum tujuan tersimpan. Kirim @username, link publik t.me, atau ID chat negatif. Untuk chat privat tanpa link, bot memerlukan izin mengundang pengguna agar bisa membuat tautan.
+Buka Admin → Pengaturan → Channel Wajib Gabung untuk menambah tujuan wajib gabung, melihat atau menghapus tujuan, dan memilih Channel Utama. Bot harus menjadi admin serta bisa memeriksa anggota sebelum tujuan tersimpan. Kirim @username, link publik t.me, atau ID chat negatif. Untuk chat privat tanpa link, bot memerlukan izin mengundang pengguna agar bisa membuat tautan.
 
 Pelanggan wajib bergabung ke semua tujuan sebelum menjalankan command, tombol, atau mengirim input. Bot menampilkan tombol untuk tujuan yang belum diikuti. Coba Lagi memeriksa ulang daftar dan meneruskan tindakan sebelumnya setelah semua syarat dipenuhi. Admin dapat memperbaiki konfigurasi saat pengecekan gagal. Daftar kosong tidak membatasi akses.
 
@@ -104,7 +104,7 @@ Tombol **Klaim Hadiah** membuat pesanan Rp0 tanpa QRIS. Stok varian otomatis bar
 
 ## Bot AI admin
 
-Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan AI**. Isi token bot kedua, Base URL HTTPS (misalnya https://api.openai.com/v1), nama model, dan API key melalui tombol masing-masing. Untuk mengganti API key, pilih **Ubah API Key** dan kirim nilai barunya. Konfigurasi disimpan terenkripsi di SQLite. Bot tetap memakai pengaturan aktif sampai konfigurasi baru lolos pemeriksaan. Buka **Buka Bot AI** lalu kirim /start. Hanya ID admin yang bisa menggunakan bot tersebut.
+Buat bot kedua lewat BotFather. Di bot toko, buka **Admin → Pengaturan → Pengaturan AI**. Isi token bot kedua, Base URL HTTPS (misalnya https://api.openai.com/v1), nama model, dan API key melalui tombol masing-masing. Untuk mengganti API key, pilih **Ubah API Key** dan kirim nilai barunya. Konfigurasi disimpan terenkripsi di SQLite. Bot tetap memakai pengaturan aktif sampai konfigurasi baru lolos pemeriksaan. Buka **Buka Bot AI** lalu kirim /start. Hanya ID admin yang bisa menggunakan bot tersebut.
 
 Ketik permintaan seperti “Cek pesanan yang menunggu verifikasi”. Pembayaran, refund, penghapusan, broadcast, dan tindakan sensitif lain membutuhkan tombol Konfirmasi. Menu command bot AI menampilkan /start, /reset, /batal, dan /stokdata. Command toko tetap tersedia di bot utama.
 
@@ -136,4 +136,4 @@ Rollback kode WhatsApp tersedia pada branch cadangan pengguna, dengan konfiguras
 
 ## AutoGoPay (GoPay Merchant)
 
-Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and remove any previously configured AutoGoPay callback. Admin → Pengaturan pembayaran toggles the method for new orders only (default OFF). Buyers press Sudah Bayar (or /sudahbayar) to check their own saved transaction through POST /qris/status. No webhook or scheduled payment polling is required. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.
+Apply migration 0008 before updating the bot. Set `AUTOGOPAY_API_KEY` in the deployment environment, restart, and remove any previously configured AutoGoPay callback. Admin → Pengaturan → AutoGoPay toggles the method for new orders only (default OFF). Buyers press Sudah Bayar (or /sudahbayar) to check their own saved transaction through POST /qris/status. No webhook or scheduled payment polling is required. A failed/ambiguous generate is deliberately not retried: inspect the merchant dashboard before any manual recovery. Never share the API key. Verify real status response fields and make a small end-to-end test before enabling for customers.

@@ -12,7 +12,8 @@ export function date(value) {
   const parsed = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z');
   return Number.isNaN(parsed.getTime()) ? 'Tidak diketahui' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(parsed);
 }
-export function screen(path, body, { notice = '', input = false, root = false } = {}) {
+export function screen(path, body, { notice = '', input = false, root = false, compact = false } = {}) {
+  if(compact)return [root?'*MAZY STORE · ADMIN*':`*${path}*`,notice,body].filter(Boolean).join('\n\n');
   return renderMessage('MAZY STORE · ADMIN', [root ? '' : `*${path}*`, notice, body, input ? 'Ketik isian di chat. Pilih Kembali atau Beranda melalui tombol Menu.' : '']);
 }
 export function orderDetails(o) {

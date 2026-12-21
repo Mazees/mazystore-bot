@@ -18,7 +18,7 @@ export class SocialLinks {
   }
   save({ id = randomUUID(), title, url, version }) {
     const links = this.list(), index = links.findIndex(link => link.id === id);
-    if (version !== undefined && (index < 0 || links[index].version !== version)) throw new Error('Link sudah berubah atau dihapus. Buka kembali Grup & Sosmed.');
+    if (version !== undefined && (index < 0 || links[index].version !== version)) throw new Error('Link sudah berubah atau dihapus. Buka kembali Pengaturan → Link Publik Toko.');
     const entry = { id, title: this.title(title), url: this.url(url), version: (version || 0) + 1 };
     if (index < 0) links.push(entry); else links[index] = entry;
     this.local.authSet(KEY, links);
@@ -26,7 +26,7 @@ export class SocialLinks {
   }
   remove(id, version) {
     const links = this.list(), entry = links.find(link => link.id === id);
-    if (!entry || entry.version !== version) throw new Error('Link sudah berubah atau dihapus. Buka kembali Grup & Sosmed.');
+    if (!entry || entry.version !== version) throw new Error('Link sudah berubah atau dihapus. Buka kembali Pengaturan → Link Publik Toko.');
     this.local.authSet(KEY, links.filter(link => link.id !== id));
   }
   footer() {

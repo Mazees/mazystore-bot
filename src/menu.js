@@ -6,6 +6,7 @@ const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','c
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
 const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger') : /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 const pageSize = 10;
+const optionTitle = label => label.trim().split('\n')[0].replace(/[*~]/g,'').trim();
 
 export class InteractiveMenu {
   constructor(local, transport) {this.local=local;this.transport=transport;}
@@ -25,23 +26,34 @@ export class InteractiveMenu {
     const isCatalog=isCatalogDetail || menu.route==='buyer' && menu.view?.stage==='menu' ||
       menu.route==='admin' && menu.view?.screen==='categories';
     const shown=content.slice(startIndex,startIndex+pageSize).map((item,index)=>({...item,number:(isCatalog?startIndex:0)+index+1}));
+    const named=menu.route==='admin' || menu.route==='order';
     const descriptions=shown.map(({option,number},index)=>{
       const [title,...details]=option.label.trim().split('\n').map(line=>line.trim()).filter(Boolean);
       const heading='*['+number+'] '+title.replace(/\*/g,'')+'*';
+      if(named && !isCatalog){
+        return details.length || optionTitle(option.label).length>48 ? [`*${optionTitle(option.label)}*`,...details].join('\n') : '';
+      }
       return details.length
         ? ['┌  '+heading,...details.map((line,i)=>(i===details.length-1?'└  ':'│  ')+line)].join('\n')
         : (index===shown.length-1?'└  ':'├  ')+heading;
     });
-    const listing=descriptions.join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
-    const section=content.length?(menu.route==='buyer'?listing:'*'+(menu.route==='order'||menu.view?.screen==='order'?'MENU TINDAKAN':'PILIHAN MENU')+'*\n────────────────────\n'+listing):'';
+    const listing=descriptions.filter(Boolean).join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
+    const section=named || menu.route==='buyer' ? listing : listing ? '*PILIHAN MENU*\n────────────────────\n'+listing : '';
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
-    const text=[body,menu.footer].filter(Boolean).join('\n\n')+'\n\n━━━━━━━━━━━━━━━━━━━━';
+    const text=[body,menu.footer].filter(Boolean).join('\n\n')+(named?'':'\n\n━━━━━━━━━━━━━━━━━━━━');
     const keyboard=[];
     const itemButton = (option,index,text) => ({
       text,style:style(option),
       ...(option.url ? {url:option.url} : {callback_data:'m:'+token+':'+index}),
     });
-    for(let start=0;start<shown.length;start+=4)keyboard.push(shown.slice(start,start+4).map(({option,index,number})=>itemButton(option,index,option.buttonText || '['+number+']')));
+    const displayed=shown.map(({option,index,number})=>{
+      const title=optionTitle(option.label);
+      const shortTitle=title.length>48 ? [...title].slice(0,47).join('')+'…' : title;
+      const namedLabel=isCatalog ? number+'. '+shortTitle : shortTitle;
+      return itemButton(option,index,option.buttonText || (named && namedLabel ? namedLabel : '['+number+']'));
+    });
+    const columns=named ? (displayed.every(button=>button.text.length<=24)?2:1) : 4;
+    for(let start=0;start<displayed.length;start+=columns)keyboard.push(displayed.slice(start,start+columns));
     if(pages>1)keyboard.push([...(page?[{text:'Sebelumnya',style:'primary',callback_data:'m:'+token+':p'+(page-1)}]:[]),...(page+1<pages?[{text:'Berikutnya',style:'primary',callback_data:'m:'+token+':p'+(page+1)}]:[])]);
     for(let i=0;i<actions.length;i+=2)keyboard.push(actions.slice(i,i+2).map(({option,index})=>itemButton(option,index,option.label)));
     for(let i=0;i<nav.length;i+=2)keyboard.push(nav.slice(i,i+2).map(({option,index})=>({text:option.label.split('\n')[0],style:'primary',callback_data:'m:'+token+':'+index})));

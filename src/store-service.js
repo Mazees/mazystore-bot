@@ -300,7 +300,7 @@ export async function storeRequest(db, pathName, method, body) {
   if (resource === 'messages') {
     if (method === 'GET') {
       const result = await sql(db, 'SELECT * FROM messages WHERE jid=? AND wa_id=?', url.searchParams.get('jid'), id).first();
-      if (!result) fail(404, 'Referensi pesan tidak ditemukan. Buka /admin → Pesanan & pembayaran.');
+      if (!result) fail(404, 'Referensi pesan tidak ditemukan. Buka /admin → Pesanan.');
       return result;
     }
     if (method === 'POST') {

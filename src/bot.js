@@ -56,7 +56,7 @@ export class StoreBot {
     this.local.authSet('support:forum-selection',null);
     let text='Forum bantuan aktif. Buyer bisa membuka klaim dari Pesanan saya.';
     try { await this.activateTicketForum(chatId); }
-    catch(error) { text=error.code==='TICKET_SETUP'?error.message:'Forum belum bisa diperiksa. Pastikan bot adalah admin dengan izin Kelola Topik, lalu atur kembali dari Chat & Klaim.'; }
+    catch(error) { text=error.code==='TICKET_SETUP'?error.message:'Forum belum bisa diperiksa. Pastikan bot adalah admin dengan izin Kelola Topik, lalu atur kembali dari Pengaturan → Forum Bantuan Buyer.'; }
     await this.transport.client.call('sendMessage',{chat_id:telegramId(this.config.adminId),text,reply_markup:mainKeyboard});
   }
   async menuChoice(record,index,message) {
@@ -85,10 +85,8 @@ export class StoreBot {
     const command=message.text.trim().split(/\s+/)[0].toLowerCase();
     if(message.buyer!==this.config.adminId)return command==='/admin'?this.transport.text(message.jid,'Menu ini hanya untuk admin.',message.id+':forbidden'):this.buyer.handle(message);
     const owner=await this.api.customer(message.buyer);
-    if(command==='/admin') {
-      if(message.buyer!==this.config.adminId)return this.transport.text(message.jid,'Menu ini hanya untuk admin.',message.id+':forbidden');
-      owner.session.mode='admin';return this.admin.handle(message,owner);
-    }
+    if(command==='/admin')return this.admin.handle(message,owner);
+    if(command==='/menu' && owner.session.mode==='admin')await this.transport.keyboard(message.jid);
     if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
     const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar','/tiket','/klaim','/lapor'].includes(command);
     if(message.buyer===this.config.adminId && !buyerEntry && (owner.session.mode==='admin'||message.quotedId))return this.admin.handle(message,owner);

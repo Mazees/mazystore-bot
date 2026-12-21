@@ -11,6 +11,19 @@ import { Testimonials } from '../testimonials.js';
 import { aiSettingsFields } from '../admin-ai.js';
 
 const UI_VERSION = 10;
+const adminSettings = [
+  {type:'go',screen:'paymentSettings',label:'AutoGoPay'},
+  {type:'go',screen:'testimonials',label:'Channel Wajib Gabung'},
+  {type:'go',screen:'socialLinks',label:'Link Publik Toko'},
+  {type:'go',screen:'ticketSettings',label:'Forum Bantuan Buyer'},
+  {type:'go',screen:'system',label:'Status Bot & Pengiriman'},
+];
+const customerTools = [
+  {type:'go',screen:'broadcast',label:'Broadcast'},
+  {type:'go',screen:'giveaways',label:'Giveaway'},
+];
+const adminParent = screen => customerTools.some(option=>option.screen===screen) ? 'customers' :
+  screen==='aiSettings' || adminSettings.some(option=>option.screen===screen) ? 'settings' : null;
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
@@ -95,7 +108,12 @@ export class AdminNavigation {
         if (message.refreshOnly) return this.show(ctx, formScreens.has(ctx.state.screen) ? ctx.state.back || { screen: 'home' } : ctx.state, 'Tindakan pada kartu ini sudah diproses. Berikut data terbaru.');
         return await this.select(ctx, message.menuOption, event);
       }
-      if (['/admin','/menu','/start'].includes(command)) return await this.show(ctx, { screen: 'home' });
+      if (['/admin','/menu','/start'].includes(command)) {
+        if(command==='/admin' && (owner.session.mode!=='admin' || !ctx.state?.compact)){
+          await this.transport.send(message.jid,{text:'Mode Admin',plain:true,markup:{remove_keyboard:true}});
+        }
+        return await this.show(ctx,{screen:'home'});
+      }
       if (shortcuts[command] && (command !== '/batal' || message.quotedId)) return await this.shortcut(ctx, command, text.slice(command.length).trim(), event);
       if (command === '/post') {
         if (text !== command || !ctx.state || ctx.state.uiVersion !== UI_VERSION || ctx.state.screen !== 'order') {
@@ -116,14 +134,14 @@ export class AdminNavigation {
         try { ref = this.local.menuReference(message.jid,message.quotedId) || this.local.messageReference(message.jid,message.quotedId) || await this.api.message(owner.buyer, message.quotedId); }
         catch (error) {
           if (error.status !== 404) throw error;
-          return await ctx.send(message.jid, renderMessage('ADMIN · KONTAK', ['Referensi tidak dikenali. Tidak ada pesan yang diteruskan.', 'Buka /admin → Pesanan & pembayaran → pilih pesanan → Hubungi buyer.']), null);
+          return await ctx.send(message.jid, renderMessage('ADMIN · KONTAK', ['Referensi tidak dikenali. Tidak ada pesan yang diteruskan.', 'Buka /admin → Pesanan → pilih pesanan → Hubungi buyer.']), null);
         }
         if (ref.kind !== 'menu') return await this.contact(ctx,ref.order_id ? await this.api.order(ref.order_id) : {buyer:ref.buyer,id:'-'});
         if (!ctx.state || ctx.state.uiVersion !== UI_VERSION) return await this.show(ctx, { screen: 'home' }, 'Menu diperbarui. Mulai dari sini.');
         if (ref.menu_token !== ctx.state.token) return await this.show(ctx, ctx.state, 'Menu yang dibalas sudah lama. Pilih dari menu terbaru.');
       }
       if (legacy.has(command)) {
-        const target = ['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/batalsetup'].includes(command) ? 'Kelola katalog' : ['/gagalkirim','/ulang'].includes(command) ? 'Status bot & pengiriman' : 'Pesanan & pembayaran';
+        const target = ['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/batalsetup'].includes(command) ? 'Katalog' : ['/gagalkirim','/ulang'].includes(command) ? 'Pengaturan → Status Bot & Pengiriman' : 'Pesanan';
         const view = ctx.state?.uiVersion === UI_VERSION ? ctx.state : { screen: 'home' };
         return await this.show(ctx, view, `Perintah lama tidak dijalankan. Buka /admin → ${target}.`);
       }
@@ -256,7 +274,9 @@ export class AdminNavigation {
 
   async show(ctx, view, notice = '') {
     if (!notice && formScreens.has(view.screen) && ctx.message.menuOption && ctx.message.menuToken !== ctx.owner.session.admin?.token) notice = 'Formulir dimulai dari awal. Draft sebelumnya tidak digunakan.';
-    const s = { ...view, uiVersion: UI_VERSION, at: Date.now(), token: randomUUID(), options: {} };
+    const parent=adminParent(view.screen);
+    const back=parent && (!view.back || view.back.screen==='home') ? {screen:parent,back:{screen:'home'}} : view.back;
+    const s = {...view,back,compact:true,uiVersion:UI_VERSION,at:Date.now(),token:randomUUID(),options:{} };
     const menu = [];
     let path = 'Admin';
     let body;
@@ -267,24 +287,26 @@ export class AdminNavigation {
     const list = (items, label, type) => choices(items.map(item => ({ id: item.id || item.conversation_id, type, label: label(item) })));
     if (s.screen === 'home') {
       const summary = await this.api.adminSummary();
-      body = `*PERLU DITANGANI*\nPembayaran: *${summary.review}* menunggu verifikasi\nPembatalan: *${summary.cancellations}* permintaan\nSedang diproses: *${summary.processing}* pesanan\n\n${choices([
-        { type: 'go', screen: 'orderGroups', label: 'Pesanan & pembayaran' },
-        { type: 'go', screen: 'paymentSettings', label: 'Pengaturan pembayaran' },
-        { type: 'go', screen: 'categories', label: 'Kelola katalog' },
-        { type: 'go', screen: 'giveaways', label: 'Giveaway' },
-        { type: 'go', screen: 'system', label: 'Status bot & pengiriman' },
-        { type: 'go', screen: 'broadcast', label: 'Broadcast pelanggan' },
-        { type: 'go', screen: 'testimonials', label: 'Channel & Grup' },
-        { type: 'go', screen: 'socialLinks', label: 'Grup & Sosmed' },
-        { type: 'go', screen: 'ticketSettings', label: 'Chat & Klaim' },
-      ])}`;
-      if (this.ai) choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
+      body = `*Perlu ditangani*\n${summary.review} pembayaran menunggu verifikasi\n${summary.cancellations} permintaan pembatalan\n${summary.processing} pesanan sedang diproses`;
+      choices([
+        {type:'go',screen:'orderGroups',label:'Pesanan'},
+        {type:'go',screen:'categories',label:'Katalog'},
+        {type:'go',screen:'customers',label:'Pelanggan'},
+        {type:'go',screen:'settings',label:'Pengaturan'},
+      ]);
+    } else if(s.screen==='customers'){
+      path+=' › Pelanggan';
+      body=choices(customerTools);
+    } else if(s.screen==='settings'){
+      path+=' › Pengaturan';
+      body=choices(adminSettings);
+      if(this.ai)choices([{type:'go',screen:'aiSettings',label:'Pengaturan AI'}]);
     } else if (s.screen === 'ticketSettings') {
-      path += ' › Chat & Klaim';
+      path += ' › Pengaturan › Forum Bantuan Buyer';
       body=this.transport.support ? 'Forum bantuan aktif: '+this.transport.support.forumId : 'Forum bantuan belum disetel.';
       choices([{type:'go',screen:'ticketForumInput',label:'Atur Forum Bantuan',buttonText:'Atur Forum Bantuan'}]);
     } else if (s.screen === 'ticketForumInput') {
-      path += ' › Chat & Klaim › Atur Forum Bantuan';
+      path += ' › Pengaturan › Forum Bantuan Buyer › Atur Forum Bantuan';
       body='Buka profil grup admin privat dan salin link undangannya. Tempel link di sini.\n\nPastikan Topik aktif dan bot adalah admin dengan izin Kelola Topik. Telegram bisa meminta kamu memilih grup untuk mengonfirmasi tujuan.';
     } else if (s.screen === 'giveaways') {
       path += ' › Giveaway';
@@ -324,12 +346,12 @@ export class AdminNavigation {
       }
       if (gift.order_id) choices([{type:'order',id:gift.order_id,label:'Buka pesanan '+gift.order_id}]);
     } else if (s.screen === 'paymentSettings') {
-      path += ' › Pengaturan pembayaran';
+      path += ' › Pengaturan › AutoGoPay';
       const enabled=await this.transport.autoPayment.enabled();
       body='GoPay Merchant: '+(enabled?'ON':'OFF (manual)')+'\nAPI key: '+(this.transport.autoPayment.config.autogopayKey?'Tersedia':'Belum diatur')+'\nBerlaku untuk pesanan baru.';
       choices([{type:'toggleAutoGoPay',enabled:!enabled,label:enabled?'Nonaktifkan AutoGoPay':'Aktifkan AutoGoPay'}]);
     } else if (s.screen === 'aiSettings' && this.ai) {
-      path += ' › Pengaturan AI';
+      path += ' › Pengaturan › AI';
       const settings=this.ai.settings();
       const draft=this.ai.settingsDraft();
       const values=draft || settings || {};
@@ -343,16 +365,16 @@ export class AdminNavigation {
     } else if (s.screen === 'aiSetup' && this.ai) {
       if(!Object.hasOwn(aiSettingsFields,s.aiField))return this.show(ctx,{screen:'aiSettings',back:{screen:'home'}});
       const {label,prompt}=aiSettingsFields[s.aiField];
-      path+=' › Pengaturan AI › '+label;
+      path+=' › Pengaturan › AI › '+label;
       body=prompt;
     } else if (s.screen === 'socialLinks') {
-      path += ' › Grup & Sosmed';
+      path += ' › Pengaturan › Link Publik Toko';
       const links = this.socialLinks.list();
       body = links.length ? 'Judul dan link ditampilkan di bawah katalog.' : 'Belum ada link. Tambahkan grup, saluran, atau media sosial.';
       list(links, link => link.title, 'socialLink');
       choices([{type:'go', screen:'socialInput', label:'Tambah link'}]);
     } else if (s.screen === 'socialLink' || s.screen === 'socialInput') {
-      path += ' › Grup & Sosmed';
+      path += ' › Pengaturan › Link Publik Toko';
       const link = s.socialId && this.socialLinks.list().find(link => link.id === s.socialId);
       if (s.socialId && !link) return this.show(ctx, {screen:'socialLinks', back:{screen:'home'}}, 'Link sudah dihapus.');
       if (s.screen === 'socialLink') {
@@ -366,7 +388,7 @@ export class AdminNavigation {
         if (s.draft.title) body = 'Judul: ' + s.draft.title + '\n\n' + body;
       }
     } else if (s.screen === 'testimonials') {
-      path += ' › Channel & Grup';
+      path += ' › Pengaturan › Channel Wajib Gabung';
       const settings = this.testimonials.settings();
       const main = settings.targets.find(target=>target.id===settings.channelId);
       body = `Channel Utama: ${main?.name || 'Belum dipilih'}\nAutotesti: ${settings.enabled ? 'Aktif' : 'Nonaktif'}\n\nSemua channel dan grup dalam daftar wajib diikuti pelanggan.`;
@@ -380,14 +402,14 @@ export class AdminNavigation {
       const settings = this.testimonials.settings();
       const selecting = s.screen === 'mainChannel';
       const targets = selecting ? settings.targets.filter(target=>target.type==='channel') : settings.targets;
-      path += selecting ? ' › Channel & Grup › Atur Channel Utama' : ' › Channel & Grup › Daftar Wajib Gabung';
+      path += selecting ? ' › Pengaturan › Channel Wajib Gabung › Atur Channel Utama' : ' › Pengaturan › Channel Wajib Gabung › Daftar Wajib Gabung';
       body = selecting
         ? (targets.length ? 'Pilih satu channel untuk testimoni dan promosi katalog.' : 'Tambahkan channel terlebih dahulu.')
         : (targets.length ? 'Pilih tujuan yang ingin dihapus dari daftar wajib gabung.' : 'Belum ada channel atau grup wajib gabung.');
       list(targets,target=>target.name+' · '+(target.id===settings.channelId?'Channel Utama':target.type==='channel'?'Channel':'Grup')+
         (target.link ? '' : '\nLink belum tersedia. Tambahkan ulang untuk memperbarui.'),selecting?'selectMainChannel':'removeRequiredChat');
     } else if (s.screen === 'testimonialLink') {
-      path += ' › Channel & Grup › Tambah Channel atau Grup';
+      path += ' › Pengaturan › Channel Wajib Gabung › Tambah Channel atau Grup';
       body = 'Kirim @username, link publik t.me, atau ID chat negatif untuk tujuan privat.\nBot harus menjadi admin untuk mengecek anggota. Untuk membuat link gabung privat, beri izin mengundang pengguna.';
     } else if (s.screen === 'broadcast') {
       path += ' › Broadcast';
@@ -399,7 +421,7 @@ export class AdminNavigation {
       path += ' › Broadcast › Tulis pesan';
       body = 'Kirim teks (1–2000 karakter) atau foto dengan caption opsional maksimal 2000 karakter.\nGambar maksimal 5 MB.\n\nBroadcast langsung masuk antrean setelah dikirim di sini. Pilih Kembali pada menu untuk batal.';
     } else if (s.screen === 'orderGroups') {
-      path += ' › Pesanan & pembayaran';
+      path += ' › Pesanan';
       body = choices([
         ...[['review','Menunggu verifikasi'],['processing','Sedang diproses'],['cancellation','Permintaan pembatalan'],['refund','Refund']].map(([filter,label]) => ({ type: 'go', screen: 'orders', filter, label })),
         { type: 'go', screen: 'filters', label: 'Semua pesanan & riwayat' },
@@ -508,7 +530,7 @@ export class AdminNavigation {
         choices([{type:'sendPromotion',previewKey:draft.previewKey,destination:'channel',label:'Kirim ke saluran'},{type:'sendPromotion',previewKey:draft.previewKey,destination:'buyers',label:'Broadcast pelanggan'},{type:'sendPromotion',previewKey:draft.previewKey,destination:'both',label:'Kirim ke keduanya'}]);
       }
     } else if (s.screen === 'system') {
-      path += ' › Status bot & pengiriman';
+      path += ' › Pengaturan › Status Bot & Pengiriman';
       await this.api.adminSummary();
       const runtime = this.runtime();
       const counts = this.local.outboxSummary();
@@ -526,7 +548,16 @@ export class AdminNavigation {
     }
     s.options = Object.fromEntries(menu.map((option, index) => [String(index + 1), option]));
     await ctx.save(s);
-    await this.menus.create(ctx.message.jid,{edit:s.screen.startsWith('promotion') && ctx.message.menuCard?.kind==='photo' ? undefined : ctx.message.menuCard,banner:!s.screen.startsWith('promotion') && s.screen!=='giveawayDetail',page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,keepLinks:s.screen==='giveawayDetail' || s.screen === 'testimonials' || s.screen.startsWith('social') || s.screen === 'confirmDelete' && s.deletion?.option.type === 'deleteSocial',token:s.token,view:menuView(s),options:menu,question:screen(path,body.trim(),{root:s.screen==='home',notice,input,options:menu}).replaceAll('Balas angka untuk memilih.','Pilih satu opsi pada menu.').replaceAll('/kembali: langkah sebelumnya\n/admin: beranda','Gunakan menu untuk Kembali atau Beranda.')});
+    await this.menus.create(ctx.message.jid,{
+      edit:ctx.message.menuCard?.kind==='text' ? ctx.message.menuCard : undefined,
+      banner:false,
+      page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',
+      urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,
+      keepLinks:s.screen==='giveawayDetail' || s.screen==='testimonials' || s.screen.startsWith('social') ||
+        s.screen==='confirmDelete' && s.deletion?.option.type==='deleteSocial',
+      token:s.token,view:menuView(s),options:menu,
+      question:screen(path,body.trim(),{root:s.screen==='home',notice,input,compact:true}),
+    });
   }
 
   async select(ctx, option, event) {
