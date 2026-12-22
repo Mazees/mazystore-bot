@@ -24,3 +24,12 @@ const catalogHtml=richMenu('Katalog',[{number:11,option:{type:'variant',label:'M
 assert.match(catalogHtml,/<th>Harga<\/th><th>Stok<\/th>/);
 assert.match(catalogHtml,/<td>11<\/td><td>Manual<\/td><td>Rp16.000<\/td><td>✅<\/td>/);
 console.log('Catalog stock indicators and full rupiah prices passed.');
+
+const adminHome=richMenu('Admin',[{number:1,option:{label:'Pesanan'}},{number:2,option:{label:'Katalog'}}]);
+assert(!adminHome.includes('<th>Harga</th>'));
+const categories=richMenu('AKUN AI',[{number:1,option:{type:'category',label:'CHATGPT PLUS\nPrivate · 50K',catalogRows:[{name:'Private',price:'Rp50.000',stock:'✅'}]}}]);
+assert.match(categories,/<td>1<\/td><td>CHATGPT PLUS<\/td>/);
+assert(!categories.includes('Private'));
+assert(!categories.includes('<th>Harga</th>'));
+assert(!categories.includes('<th>Stok</th>'));
+console.log('Category names only and unpriced navigation menus passed.');

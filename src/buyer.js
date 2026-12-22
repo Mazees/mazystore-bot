@@ -131,9 +131,8 @@ export class BuyerNavigation {
       const entries=items.map(cat=>{
         if(cat.type==='catalogGroup')return {type:cat.type,id:cat.id,label:cat.name};
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
-        const prices = rows.map(v => markUnavailable(listedStock(v,previews),`${v.name} · *${catalogPriceText(listedPrice(v,previews))}*`)).join('\n');
         const inStock=rows.some(v=>listedStock(v,previews)>0);
-        return { type: 'category', id: cat.id, button: 'Katalog', inStock, catalogRows:rows.map(v=>catalogTableRow(v,previews)), label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
+        return { type: 'category', id: cat.id, button: 'Katalog', inStock, label: cat.name };
       });
       if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
       return options(group?.name || 'MAZY STORE | KATALOG',
