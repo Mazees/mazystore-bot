@@ -22,8 +22,16 @@ export function richDescription(source) {
 
 export function richMenu(question,shown,footer,pageText) {
   const rows=[];
+  const catalog=shown.some(({option})=>option.catalogRows?.length);
   for(const {option,number} of shown){
     const [title,...details]=option.label.trim().split('\n').filter(Boolean);
+    if(catalog){
+      if(option.catalogRows?.length){
+        for(const [index,row] of option.catalogRows.entries())rows.push([
+          index===0?String(number):'',option.type==='category'?title.replace(/[*~]/g,'')+' — '+row.name:row.name,row.price,row.stock]);
+      }else rows.push([String(number),title,'','']);
+      continue;
+    }
     if(!details.length){
       const price=title.match(/^(.*?)\s*·\s*([*~]*[\d.,]+K[*~]*)(.*)$/);
       rows.push([String(number),price?price[1]:title,price?price[2]+price[3]:'']);
@@ -35,6 +43,6 @@ export function richMenu(question,shown,footer,pageText) {
       rows.push([index===0?String(number)+' · '+title:'',price?price[1]:bare?'':detail,price?price[2]+price[3]:bare?bare[1]+bare[2]:'']);
     }
   }
-  return richDescription(question)+richTable(['Menu','Pilihan / Keterangan','Harga'],rows)+
+  return richDescription(question)+richTable(catalog?['Menu','Produk','Harga','Stok']:['Menu','Pilihan / Keterangan','Harga'],rows)+
     (pageText?'<p>'+inline(pageText)+'</p>':'')+(footer?richDescription(footer):'');
 }

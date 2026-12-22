@@ -11,7 +11,7 @@ import { buyerContact } from '../contact.js';
 import { renderMessage } from '../ui.js';
 import { Testimonials } from '../testimonials.js';
 import { aiSettingsFields } from '../admin-ai.js';
-import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock } from '../catalog-prices.js';
+import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock, catalogTableRow } from '../catalog-prices.js';
 import { SupplierWorkflow, supplierBlocks, supplierFields, supplierExampleProfile, supplierGuide, supplierJSON } from './supplier-workflow.js';
 import { supplierFieldHelp, supplierHelpTopics } from './supplier-help.js';
 
@@ -551,10 +551,8 @@ export class AdminNavigation {
         path = `${category.name} (${variants.filter(v => v.category_id === s.categoryId && !v.archived).length})`;
         const rows = variants.filter(v => v.category_id === s.categoryId && !v.archived);
         const previews=await supplierPrices(this.api,rows);
-        list(rows,v=>{
-          const price=listedPrice(v,previews);
-          return `${v.name} · ${price==null?'Harga belum tersedia':money(price)}\nStatus: ${hasSupplierMarkup(v)?'Stok '+listedStock(v,previews):availability(v)}`;
-        },'variant');
+        choices(rows.map(v=>({id:v.id,type:'variant',catalogRows:[catalogTableRow(v,previews)],
+          label:v.name+' · '+(listedPrice(v,previews)==null?'Harga belum tersedia':money(listedPrice(v,previews)))})));
         const group=groups.find(row=>row.id===category.group_id);
         body=[group?'Grup: '+literal(group.name):'',rows.length?'':'Belum ada varian.'].filter(Boolean).join('\n');
         choices([

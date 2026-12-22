@@ -8,7 +8,7 @@ import { claimMessage, helpMessage } from './contact.js';
 import { statusLabels, money, orderStatus } from './admin/render.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 import { GiveawayNavigation } from './giveaway.js';
-import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock } from './catalog-prices.js';
+import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock, catalogTableRow } from './catalog-prices.js';
 
 export const labels = statusLabels;
 const markUnavailable = (stock,label) => stock>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
@@ -133,7 +133,7 @@ export class BuyerNavigation {
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
         const prices = rows.map(v => markUnavailable(listedStock(v,previews),`${v.name} · *${catalogPriceText(listedPrice(v,previews))}*`)).join('\n');
         const inStock=rows.some(v=>listedStock(v,previews)>0);
-        return { type: 'category', id: cat.id, button: 'Katalog', inStock, label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
+        return { type: 'category', id: cat.id, button: 'Katalog', inStock, catalogRows:rows.map(v=>catalogTableRow(v,previews)), label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
       });
       if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
       return options(group?.name || 'MAZY STORE | KATALOG',
@@ -149,7 +149,7 @@ export class BuyerNavigation {
       const previews=await supplierPrices(api,rows);
       const entries = rows.map(v => {
         const stock=listedStock(v,previews);
-        return {type:'variant',id:v.id,inStock:stock>0,label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
+        return {type:'variant',id:v.id,inStock:stock>0,catalogRows:[catalogTableRow(v,previews)],label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
       });
       if(cat.group_id!=null)entries.push({type:'home',id:cat.group_id,label:'Kembali'});
       entries.push({type:'home',label:'Katalog utama'},{type:'help',label:'Hubungi admin'});
