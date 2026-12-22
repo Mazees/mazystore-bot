@@ -50,8 +50,8 @@ const draftKey=owner=>'supplier:draft:'+owner;
 export class SupplierWorkflow {
   constructor(local) { this.local=local; }
 
-  begin(owner,profile={},id=randomUUID(),revision) {
-    const draft={id,revision,profile};
+  begin(owner,profile={},id=randomUUID(),revision,ai=false) {
+    const draft={id,revision,profile,ai,tested:false};
     this.local.authSet(draftKey(owner),draft);
     return draft;
   }
@@ -73,7 +73,7 @@ export class SupplierWorkflow {
       ? {...draft.profile,...Object.fromEntries(connectionFields.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))}
       : {...draft.profile,[block]:value};
     if (JSON.stringify(profile).length>10000) throw supplierFault('SUPPLIER_CONFIG','Konfigurasi maksimal 10.000 karakter.');
-    this.local.authSet(draftKey(owner),{...draft,profile});
+    this.local.authSet(draftKey(owner),{...draft,profile,tested:false});
   }
 
   replaceField(owner,id,block,field,input) {
@@ -90,13 +90,19 @@ export class SupplierWorkflow {
     if (block==='connection') {
       if (input==='-') {
         const draft=this.get(owner,id);
-        this.local.authSet(draftKey(owner),{...draft,profile:next});
+        this.local.authSet(draftKey(owner),{...draft,profile:next,tested:false});
         return;
       }
       this.replace(owner,id,block,JSON.stringify(next));
     } else {
       this.replace(owner,id,block,JSON.stringify(next));
     }
+  }
+
+  markTested(owner,id,profile) {
+    const draft=this.get(owner,id);
+    if(JSON.stringify(this.configured(owner,id))!==JSON.stringify(profile))throw supplierFault('SUPPLIER_CONFIG','Draf berubah saat diuji. Jalankan tes kembali.');
+    if(draft.ai)this.local.authSet(draftKey(owner),{...draft,tested:true});
   }
 
   requests(owner,id,block) {

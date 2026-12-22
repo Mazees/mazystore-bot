@@ -42,9 +42,13 @@ export class Suppliers {
     return {balance,reserved,available:Math.max(0,balance-reserved)};
   }
 
-  async testProfile(profile) {
+  async testProfile(profile,withSamples=false) {
     const [balance,items]=await Promise.all([this.readBalance(profile),this.catalog(profile)]);
-    return {balance,count:items.length};
+    const result={balance,count:items.length};
+    if(withSamples)result.samples=items.slice(0,3).map(({name,row})=>({
+      name,price:this.unitPrice(row,profile.catalog,1),stock:moneyValue(field(row,profile.catalog.stock)),
+    }));
+    return result;
   }
 
   async run(profile,step,params={}) {

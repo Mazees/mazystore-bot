@@ -85,7 +85,7 @@ export class StoreBot {
     const command=message.text.trim().split(/\s+/)[0].toLowerCase();
     if(message.buyer!==this.config.adminId)return command==='/admin'?this.transport.text(message.jid,'Menu ini hanya untuk admin.',message.id+':forbidden'):this.buyer.handle(message);
     const owner=await this.api.customer(message.buyer);
-    if(command==='/admin')return this.admin.handle(message,owner);
+    if(command==='/admin' || /^\/start\s+supplier_review_[a-f0-9]{32}$/i.test(message.text.trim()))return this.admin.handle(message,owner);
     if(command==='/menu' && owner.session.mode==='admin')await this.transport.keyboard(message.jid);
     if(message.quotedId && this.local.authGet('proof-request:'+message.jid+':'+message.quotedId))return this.buyer.handle({...message,customer:owner});
     const buyerEntry=['/start','/menu','/pesanan','/chat','/sudahbayar','/tiket','/klaim','/lapor'].includes(command);

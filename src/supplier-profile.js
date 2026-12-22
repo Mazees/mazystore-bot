@@ -136,14 +136,11 @@ export function supplierTemplate(profile,step,params={}) {
 
 export async function supplierRequest(profile,step,params={}) {
   const {url,payload,headers}=supplierTemplate(profile,step,params);
-  const {hostname}=url;
-  const resolver=new Resolver({timeout:2000,tries:1});
-  const addresses=await resolver.resolve4(hostname).catch(()=>[]);
-  if (!addresses.length || addresses.some(address=>privateAddresses.check(address))) invalid('Domain supplier harus mengarah ke alamat IPv4 publik.');
+  const lookup=await publicLookup(url);
   return new Promise((resolve,reject)=>{
     const failed=()=>reject(supplierFault('SUPPLIER_NETWORK','API supplier belum dapat dihubungi atau memberi respons yang tidak valid.'));
     const req=request(url,{method:step.method,headers,agent:false,autoSelectFamily:false,family:4,
-      lookup:(_name,_options,callback)=>callback(null,addresses[0],4),signal:AbortSignal.timeout(7000)},res=>{
+      lookup,signal:AbortSignal.timeout(7000)},res=>{
       if (res.statusCode<200 || res.statusCode>=300) {
         res.destroy();
         return reject(Object.assign(supplierFault('SUPPLIER_HTTP','Supplier menolak request.'),{upstreamStatus:res.statusCode}));
@@ -163,4 +160,15 @@ export async function supplierRequest(profile,step,params={}) {
     req.on('error',failed);
     req.end(payload);
   });
+}
+
+export async function publicLookup(url) {
+  const {hostname}=url;
+  if (url.protocol!=='https:' || url.username || url.password || url.port || !hostname.includes('.') || isIP(hostname)) {
+    invalid('Gunakan URL HTTPS dari domain publik.');
+  }
+  const resolver=new Resolver({timeout:2000,tries:1});
+  const addresses=await resolver.resolve4(hostname).catch(()=>[]);
+  if (!addresses.length || addresses.some(address=>privateAddresses.check(address))) invalid('Domain harus mengarah ke alamat IPv4 publik.');
+  return (_name,_options,callback)=>callback(null,addresses[0],4);
 }

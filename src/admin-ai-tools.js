@@ -1,3 +1,4 @@
+import { addWebTools } from './admin/agent-web-tools.js';
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
 import { supplierPrices, listedPrice } from './catalog-prices.js';
@@ -27,11 +28,11 @@ const orderView = ({id,product,variant,quantity,total,status,version,proof_relay
     dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
 
-export function adminAiTools({admin, config, transport, client, runtime}) {
+export function adminAiTools({admin, config, transport, client, runtime, assistant, web=false}) {
   const {api,local,testimonials,promotions,socialLinks} = admin;
   const defs = new Map();
-  const add = (name, label, description, properties, required, execute, confirm) =>
-    defs.set(name,{label,description,properties,required,execute,confirm});
+  const add = (name, label, description, properties, required, execute, confirm, flags) =>
+    defs.set(name,{label,description,properties,required,execute,confirm,...flags});
   const variant = async variantId => requireValue((await api.catalog()).variants.find(v=>v.id===variantId),'Varian tidak ditemukan.');
   const category = async categoryId => requireValue((await api.catalog()).categories.find(c=>c.id===categoryId),'Katalog tidak ditemukan.');
   const version = (actual, expected) => { if(actual!==expected) throw new Error('Data berubah. Periksa ulang sebelum menjalankan tindakan.'); };
@@ -260,13 +261,17 @@ export function adminAiTools({admin, config, transport, client, runtime}) {
       requireValue(local.uncertainById(a.jobId),'Pengiriman tidak lagi berada di daftar.');
       return 'Antrekan ulang '+a.jobId+'? Pesan sebelumnya mungkin sudah sampai.';
     });
+  if(web){
+    defs.clear();
+    addWebTools(add,{admin,config,transport,client,assistant});
+  }
   return {
     definitions:defs,
     tools: run => [...defs].map(([name,def])=>{
       const itemSchema={type:'object',properties:def.properties,required:def.required,additionalProperties:false};
       return createTool({
-        name,description:def.description+' Untuk beberapa target, kirim hanya items berisi 1–20 argumen tool ini.',
-        inputSchema:{type:'object',properties:{...def.properties,items:{type:'array',items:itemSchema,minItems:1,maxItems:20}},additionalProperties:false},
+        name,description:def.description+(def.single?'':' Untuk beberapa target, kirim hanya items berisi 1–20 argumen tool ini.'),
+        inputSchema:def.single ? itemSchema : {type:'object',properties:{...def.properties,items:{type:'array',items:itemSchema,minItems:1,maxItems:20}},additionalProperties:false},
         execute:(args,{callId})=>{
           if(args.items ? Object.keys(args).length!==1 : def.required.some(key=>!Object.hasOwn(args,key))){
             return {status:'gagal',message:'Isi seluruh argumen wajib atau kirim items tanpa argumen tunggal.'};

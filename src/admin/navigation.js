@@ -1,3 +1,4 @@
+import { supplierProposalKey, validateSupplierDraft } from './supplier-ai-docs.js';
 import { Promotions } from '../promotions.js';
 import { SocialLinks } from '../social-links.js';
 import { literal, telegramId } from '../telegram.js';
@@ -86,6 +87,8 @@ export class AdminNavigation {
     const text = message.text.trim();
     const command = text.split(/\s+/)[0].toLowerCase();
     try {
+      const review=text.match(/^\/start\s+supplier_review_([a-f0-9]{32})$/i);
+      if(review && this.api.suppliers)return this.show(ctx,{screen:'supplierAiReview',supplierId:review[1].toLowerCase(),back:{screen:'suppliers',back:{screen:'settings'}}});
       const supplierPath=ctx.state?.supplierField==='path' && !['/admin','/menu','/start','/kembali','/pesanan','/chat'].includes(command);
       if (['supplierProfileInput','supplierBlockInput','supplierRequestInput','supplierLinkInput','supplierMarkupInput'].includes(ctx.state?.screen) && !message.menuOption && (!text.startsWith('/') || supplierPath)) {
         const state=ctx.state;
@@ -554,7 +557,11 @@ export class AdminNavigation {
       const profiles=await this.api.suppliers.list();
       body=profiles.length ? 'Pilih supplier.' : 'Belum ada profil supplier. Tambahkan profil melalui Pengaturan → Supplier API.';
       choices(profiles.map(profile=>({type:s.screen==='suppliers'?'supplierDetail':'supplierSku',id:profile.id,label:profile.name})));
-      if (s.screen==='suppliers') choices([{type:'go',screen:'supplierSetup',label:'Tambah supplier',buttonOnly:true},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
+      if (s.screen==='suppliers') {
+        choices([{type:'go',screen:'supplierSetup',label:'Tambah supplier',buttonOnly:true},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
+        const proposal=this.local.authGet(supplierProposalKey(ctx.owner.buyer));
+        if(proposal)choices([{type:'supplierAiReview',id:proposal.id,label:'Draf dari AI',buttonOnly:true}]);
+      }
     } else if (s.screen === 'supplierDetail') {
       path += ' › Pengaturan › Supplier API';
       const row=await this.api.suppliers.get(s.supplierId);
@@ -566,6 +573,17 @@ export class AdminNavigation {
       path += ' › Pengaturan › Tambah Supplier';
       body='Pilih Susun alur supplier untuk mengisi per bagian. Pilih Impor Profil JSON kalau sudah punya konfigurasi lengkap.';
       choices([{type:'supplierCustom',label:'Susun alur supplier'},{type:'supplierProfileForm',label:'Impor Profil JSON'},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
+      const username=this.ai?.settings()?.username;
+      if(username)choices([{type:'supplierAiLink',label:'Setup lewat Mazy Agent',url:'https://t.me/'+username+'?start=supplier',buttonOnly:true}]);
+    } else if (s.screen === 'supplierAiReview') {
+      path += ' › Supplier API › Draf dari AI';
+      const proposal=this.local.authGet(supplierProposalKey(ctx.owner.buyer));
+      if(proposal?.id!==s.supplierId)return this.show(ctx,s.back,'Draf sudah berubah atau sudah diaktifkan.');
+      const {profile,notes,sources}=proposal;
+      body=[literal(profile.name),'Valid · Belum diuji',literal(profile.baseUrl),'',
+        ...['balance','catalog','purchase','status'].map(block=>supplierBlocks[block].label+' · '+literal(profile[block].method+' '+profile[block].path.split('?')[0])),
+        ...notes.map(note=>literal(note)),'','Sumber dokumentasi',...sources.map(source=>literal(source))].join('\n');
+      choices([{type:'supplierAiOpen',label:'Buka draf untuk diedit'},{type:'supplierAiJson',label:'Lihat JSON draf',buttonOnly:true}]);
     } else if (s.screen === 'supplierGuide') {
       path += ' › Supplier API › Panduan';
       body='Pilih bagian untuk melihat arti properti dan cara mengisinya.';
@@ -573,13 +591,19 @@ export class AdminNavigation {
       choices([{type:'supplierExample',label:'Contoh JSON lengkap',buttonOnly:true}]);
     } else if (s.screen === 'supplierWorkflow') {
       path += ' › Pengaturan › Alur Supplier';
-      const {profile}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+      const {profile,ai,tested}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
       body=Object.entries(supplierBlocks).map(([key,{label}])=>{
         const value=key==='connection' ? profile.name : profile[key]?.path;
         return label+(value ? ' · '+(key==='connection' ? value : profile[key].method+' '+value.split('?')[0]).slice(0,150) : ' · Belum diisi');
       }).join('\n');
       choices(Object.entries(supplierBlocks).map(([id,{label}])=>({type:'supplierEditBlock',id,label})));
-      choices([{type:'supplierTest',draft:true,label:'Tes Saldo & Katalog'},{type:'supplierSave',label:'Simpan profil'},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
+      if(ai){
+        body=(tested?'Saldo & katalog telah diuji':'Perlu uji saldo & katalog')+'\n\n'+body;
+        choices([{type:'supplierAiKey',label:'Isi API key',buttonOnly:true}]);
+      }
+      choices([{type:'supplierTest',draft:true,label:'Uji saldo & katalog'},
+        ...(!ai || tested?[{type:'supplierSave',label:ai?'Aktifkan supplier':'Simpan profil'}]:[]),
+        {type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
     } else if (s.screen === 'supplierBlock') {
       path += ' › Alur Supplier › '+supplierBlocks[s.supplierBlock].label;
       body='Pilih field yang ingin diatur.';
@@ -730,6 +754,20 @@ export class AdminNavigation {
       text:'*Contoh profil supplier*\n\nSalin blok JSON di bawah, sesuaikan dengan dokumentasi API supplier, lalu kirim JSON yang sudah diedit di chat ini. Domain dan API key di contoh hanya untuk menunjukkan format.\n\n'+supplierJSON(supplierExampleProfile),
     });
     if (option.type==='supplierDetail') return this.show(ctx,child(s,{screen:'supplierDetail',supplierId:option.id}));
+    if(option.type==='supplierAiReview')return this.show(ctx,child(s,{screen:'supplierAiReview',supplierId:option.id}));
+    if(['supplierAiOpen','supplierAiJson'].includes(option.type)){
+      const proposal=this.local.authGet(supplierProposalKey(ctx.owner.buyer));
+      if(proposal?.id!==s.supplierId)return this.show(ctx,s.back,'Draf sudah berubah.');
+      if(option.type==='supplierAiJson'){
+        const profile=JSON.stringify(proposal.profile,null,2);
+        for(const part of profile.match(/[\s\S]{1,2900}/g))await this.transport.send(ctx.message.jid,{standardMarkdown:true,text:'```json\n'+part+'\n```'});
+        return;
+      }
+      try { this.supplierWorkflow.get(ctx.owner.buyer,proposal.id); }
+      catch { this.supplierWorkflow.begin(ctx.owner.buyer,proposal.profile,proposal.id,undefined,true); }
+      return this.show(ctx,child(s,{screen:'supplierWorkflow',supplierId:proposal.id}));
+    }
+    if(option.type==='supplierAiKey')return this.show(ctx,child(s,{screen:'supplierBlockInput',supplierId:s.supplierId,supplierBlock:'connection',supplierField:'apiKey'}));
     if (option.type==='supplierCustom') {
       const row=s.supplierId ? await this.api.suppliers.get(s.supplierId) : null;
       const draft=this.supplierWorkflow.begin(ctx.owner.buyer,row ? this.api.suppliers.decode(row) : {},row?.id,row?.revision);
@@ -758,18 +796,32 @@ export class AdminNavigation {
       try {
         const profile=option.draft ? this.supplierWorkflow.configured(ctx.owner.buyer,s.supplierId) :
           this.api.suppliers.decode(await this.api.suppliers.get(s.supplierId));
-        const {balance,count}=await this.api.suppliers.testProfile(profile);
-        return this.show(ctx,location(s),`Tes berhasil. Saldo deposit ${money(balance)}. Katalog memuat ${count} varian.`);
+        const draft=option.draft && this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+        if(draft?.ai){
+          if(!profile.apiKey && (profile.authHeader || JSON.stringify(profile).includes('{{apiKey}}'))){
+            return this.show(ctx,location(s),'Isi API key sebelum memulai tes.');
+          }
+          const proposal=this.local.authGet(supplierProposalKey(ctx.owner.buyer));
+          if(proposal?.id!==s.supplierId)return this.show(ctx,s.back,'Draf sudah diganti. Buka menu Supplier API.');
+          validateSupplierDraft({profile:{...profile,apiKey:''},sources:proposal.sources});
+        }
+        const {balance,count,samples}=await this.api.suppliers.testProfile(profile,true);
+        if(draft?.ai)this.supplierWorkflow.markTested(ctx.owner.buyer,s.supplierId,profile);
+        const examples=(samples || []).map(item=>literal(item.name)+' · '+money(item.price)+' · Stok '+item.stock);
+        return this.show(ctx,location(s),[`Tes berhasil. Saldo deposit ${money(balance)}. Katalog memuat ${count} varian.`,...examples].join('\n'));
       } catch(error) {
-        return this.show(ctx,location(s),error.code==='SUPPLIER_CONFIG'?error.message:'Tes gagal. Periksa API key, endpoint, dan pemetaan respons.');
+        return this.show(ctx,location(s),['SUPPLIER_CONFIG','SUPPLIER_DOC'].includes(error.code)?error.message:'Tes gagal. Periksa API key, endpoint, dan pemetaan respons.');
       }
     }
     if (option.type==='supplierSave') {
       try {
-        const {revision}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+        const {revision,ai,tested}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+        const proposalKey=supplierProposalKey(ctx.owner.buyer);
+        if(ai && (!tested || this.local.authGet(proposalKey)?.id!==s.supplierId))return this.show(ctx,location(s),'Uji draf terbaru sebelum mengaktifkan.');
         const profile=this.supplierWorkflow.configured(ctx.owner.buyer,s.supplierId);
         await this.api.suppliers.save(s.supplierId,JSON.stringify(profile),revision);
         this.supplierWorkflow.clear(ctx.owner.buyer,s.supplierId);
+        if(ai)this.local.authSet(proposalKey,null);
         return this.show(ctx,{screen:'supplierDetail',supplierId:s.supplierId,back:{screen:'suppliers',back:{screen:'settings'}}},'Profil supplier aktif.');
       } catch(error) {
         return this.show(ctx,location(s),error.code==='SUPPLIER_CONFIG'?error.message:'Profil belum berhasil disimpan.');
