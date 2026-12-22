@@ -33,11 +33,12 @@ assert.match(part.text,/openapi: 3.0.0/);
 const fakePdf=await readAgentFile({download:async()=>Buffer.from('%PDF-fixture')},{file_name:'fixture.pdf'},AbortSignal.timeout(1000));
 assert.equal(fakePdf.type,'input_file');
 const sent=[];
-const web=adminAiTools({admin:{local},config:{adminId:'1'},client:{call:async(...args)=>sent.push(args)},
+const web=adminAiTools({admin:{local},config:{adminId:'tg:1'},client:{call:async(...args)=>sent.push(args)},
   transport:{client:{me:{username:'example_bot'}}},assistant:{}});
 for(const name of ['ringkasan_toko','search_web','browser','read_file','draft_supplier'])assert(web.definitions.has(name));
 assert.equal((await web.definitions.get('draft_supplier').execute({profile,sources})).status,'valid_belum_diuji');
-const proposal=local.authGet(supplierProposalKey('1'));
+assert.equal(sent[0][1].chat_id,'1');
+const proposal=local.authGet(supplierProposalKey('tg:1'));
 assert.match(sent[0][1].reply_markup.inline_keyboard[0][0].url,new RegExp(proposal.id+'$'));
 const {searchWeb,searchReferences}=await import('../src/admin/web-search.js');
 const signal=AbortSignal.timeout(1000);
@@ -70,7 +71,7 @@ const api={suppliers,catalog:async()=>({
   variants:[{id:'v1',category_id:1,name:'1 MONTH',delivery_mode:'manual',version:4,supplier_id:current.id}],
   categories:[{id:1,name:'CAPCUT PRO'}],
 })};
-const defs=adminAiTools({admin:{local,api},config:{adminId:'1'},client:{call:async(...args)=>sent.push(args)},
+const defs=adminAiTools({admin:{local,api},config:{adminId:'tg:1'},client:{call:async(...args)=>sent.push(args)},
   transport:{client:{me:{username:'example_bot'}}},assistant:{}}).definitions;
 assert(!JSON.stringify(await defs.get('list_suppliers').execute({supplierId:current.id})).includes('private-dummy-key'));
 assert.equal((await defs.get('find_supplier_items').execute({supplierId:current.id,query:'capcut'})).items[0].cost,6000);
@@ -95,9 +96,9 @@ const remove={action:'delete',supplierId:current.id};
 await manage.execute(remove,await manage.confirm(remove));
 assert.deepEqual(writes.at(-1),['remove',current.id,7]);
 await defs.get('draft_supplier').execute({profile,sources,supplierId:current.id});
-assert.equal(local.authGet(supplierProposalKey('1')).supplierId,current.id);
-assert.equal(local.authGet(supplierProposalKey('1')).revision,7);
-assert.equal(local.authGet(supplierProposalKey('1')).profile.apiKey,'');
+assert.equal(local.authGet(supplierProposalKey('tg:1')).supplierId,current.id);
+assert.equal(local.authGet(supplierProposalKey('tg:1')).revision,7);
+assert.equal(local.authGet(supplierProposalKey('tg:1')).profile.apiKey,'');
 const {variantDetails,money}=await import('../src/admin/render.js');
 assert.deepEqual([0,1,500,16000,29930,1250000].map(money),['0K','0,001K','0,5K','16K','29,93K','1250K']);
 const {telegramMarkdown,telegramPlain}=await import('../src/ai-markdown.js');
@@ -172,3 +173,11 @@ assert.equal(deliveryMutation.mode,'delivery_template');
 await deliveryTools.get('kelola_varian').execute({...setDelivery,delivery_template:''},confirmation);
 assert.equal(deliveryMutation.value,'');
 console.log('AI agent can set and reset supplier delivery captions with confirmation.');
+
+const failedNotice=adminAiTools({admin:{local},config:{adminId:'tg:1'},client:{call:async()=>{throw new Error('Telegram unavailable');}},transport:{client:{me:{username:'example_bot'}}},assistant:{}}).definitions;
+const savedDespiteNotice=await failedNotice.get('draft_supplier').execute({profile,sources});
+assert.equal(savedDespiteNotice.status,'valid_belum_diuji');
+assert.equal(savedDespiteNotice.noticeSent,false);
+assert.equal(local.authGet(supplierProposalKey('tg:1')).id,savedDespiteNotice.draftId);
+assert(savedDespiteNotice.reviewUrl.endsWith(savedDespiteNotice.draftId));
+console.log('Supplier draft notifications normalize Telegram IDs and retain reviewable drafts after notification failures.');

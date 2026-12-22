@@ -1,5 +1,5 @@
 import { searchReferences, searchWeb } from './web-search.js';
-import { html } from '../telegram.js';
+import { html, telegramId } from '../telegram.js';
 import { AgentBrowser, browserUrl } from './agent-browser.js';
 import { readAgentFile, readAgentUrl, supplierDraftInstructions, supplierDraftSchema, supplierProposalKey, validateSupplierDraft } from './supplier-ai-docs.js';
 
@@ -100,8 +100,16 @@ export function addWebTools(add,{admin,client,transport,config,assistant}) {
       admin.local.authSet(supplierProposalKey(config.adminId),draft);
       const username=transport.client?.me?.username;
       const reply_markup=username ? {inline_keyboard:[[{text:'Tinjau draf',url:'https://t.me/'+username+'?start=supplier_review_'+draft.id}]]} : undefined;
-      await client.call('sendMessage',{chat_id:config.adminId,parse_mode:'HTML',reply_markup,
-        text:'<b>'+html(draft.profile.name)+'</b>\nDraf valid · Belum diuji\n\nIsi API key jika diperlukan, lalu uji saldo dan katalog melalui bot utama. Opsi Draf dari AI tersedia di menu Supplier API.'});
-      return {status:'valid_belum_diuji',name:draft.profile.name};
+      let noticeSent=true;
+      try {
+        await client.call('sendMessage',{chat_id:telegramId(config.adminId),parse_mode:'HTML',reply_markup,
+          text:'<b>'+html(draft.profile.name)+'</b>\nDraf valid · Belum diuji\n\nIsi API key jika diperlukan, lalu uji saldo dan katalog melalui bot utama. Opsi Draf dari AI tersedia di menu Supplier API.'});
+      } catch {
+        // The persisted draft remains reviewable even if Telegram cannot deliver its notice.
+        noticeSent=false;
+      }
+      return {status:'valid_belum_diuji',name:draft.profile.name,draftId:draft.id,noticeSent,
+        reviewUrl:reply_markup?.inline_keyboard[0][0].url,
+        message:noticeSent?'Draf tersimpan. Belum diaktifkan.':'Draf tersimpan, tetapi kartu notifikasi belum terkirim. Buka Draf dari AI di menu Supplier API. Jangan mengulangi pembuatan draf hanya karena notifikasi gagal.'};
     },undefined,{single:true});
 }
