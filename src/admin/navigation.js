@@ -1,3 +1,4 @@
+import { catalogEntries } from '../catalog-groups.js';
 import { supplierProposalKey, validateSupplierDraft } from './supplier-ai-docs.js';
 import { Promotions } from '../promotions.js';
 import { SocialLinks } from '../social-links.js';
@@ -31,15 +32,15 @@ const adminParent = screen => customerTools.some(option=>option.screen===screen)
 const shortcuts = { '/setujui': 'approve', '/selesaikan': 'complete', '/selesai': 'complete', '/tolakbukti': 'reject_proof', '/batal': 'cancel', '/batalkan': 'cancel', '/refund': 'refund', '/refundselesai': 'refund_complete', '/lanjutkan': 'clear_cancel' };
 const legacy = new Set(['/produk','/tambahvarian','/ubahvarian','/harga','/ready','/order','/setujui','/tolakbukti','/selesai','/batalkan','/refund','/refundselesai','/lanjutkan','/balas','/gagalkirim','/ulang','/batalsetup']);
 const groupLabels = { all: 'Semua pesanan', review: 'Menunggu verifikasi', processing: 'Sedang diproses', supplier_attention: 'Perlu ditangani · Supplier', cancellation: 'Permintaan pembatalan', refund: 'Refund', ...statusLabels };
-const locationKeys = ['screen','filter','categoryId','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku','supplierRequestIndex','back'];
+const locationKeys = ['screen','filter','categoryId','groupId','groupVersion','variantId','stockId','batch','orderId','draft','step','pending','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku','supplierRequestIndex','back'];
 const location = state => Object.fromEntries(locationKeys.filter(key => state[key] !== undefined).map(key => [key, key === 'back' ? location(state.back) : state[key]]));
 const child = (state, next) => ({ ...next, back: location(state) });
 
-const formScreens = new Set(['input','add','addCategory','renameCategory','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient','ticketForumInput','supplierProfileInput','supplierBlockInput','supplierRequestInput','supplierLinkInput','supplierMarkupInput']);
+const formScreens = new Set(['input','add','addCategory','renameCategory','catalogGroupInput','broadcastInput','testimonialLink','stockAdd','stockEdit','socialInput','promotionImage','promotionDescription','aiSetup','giveawayRecipient','ticketForumInput','supplierProfileInput','supplierBlockInput','supplierRequestInput','supplierLinkInput','supplierMarkupInput']);
 const giveawayStates = {available:'Siap diklaim',claimed:'Sudah diklaim',expired:'Kedaluwarsa',revoked:'Dicabut'};
 const menuView = state => {
   if (!state) return { screen: 'home' };
-  const result = Object.fromEntries(['screen','filter','categoryId','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku','supplierRequestIndex'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
+  const result = Object.fromEntries(['screen','filter','categoryId','groupId','groupVersion','variantId','stockId','batch','orderId','version','categoryVersion','socialId','socialField','linkVersion','aiField','promotionId','giveawayId','deletion','supplierId','supplierRevision','supplierBlock','supplierField','supplierSku','supplierRequestIndex'].filter(key => state[key] !== undefined).map(key => [key, state[key]]));
   let back = state.back;
   while (back && formScreens.has(back.screen)) back = back.back;
   if (back) result.back = menuView(back);
@@ -225,6 +226,18 @@ export class AdminNavigation {
       if (ctx.state.screen === 'add') return await this.addInput(ctx, text);
       if (ctx.state.screen === 'addCategory') return await this.categoryInput(ctx, text);
       if (ctx.state.screen === 'renameCategory') return await this.renameCategoryInput(ctx, text);
+      if (ctx.state.screen==='catalogGroupInput') {
+        const state=ctx.state;
+        if(!text || text.length>80)return this.show(ctx,state,'Kirim nama grup 1–80 karakter.');
+        try {
+          const group=state.groupId ? await this.api.catalogGroupAction(state.groupId,{mode:'rename',name:text,expectedVersion:state.groupVersion}) :
+            await this.api.catalogGroup({name:text,key:state.draft.key});
+          return this.show(ctx,{screen:'catalogGroup',groupId:group.id,back:{screen:'categories',back:{screen:'home'}}},'Grup katalog tersimpan.');
+        } catch(error) {
+          if(error.status===400 || error.status===409)return this.show(ctx,state,error.message);
+          throw error;
+        }
+      }
       const option = null;
       if (!option) return await this.show(ctx, ctx.state, 'Pilihan tidak valid. Gunakan pilihan pada menu.');
       return await this.select(ctx, option, event);
@@ -504,14 +517,34 @@ export class AdminNavigation {
     } else if (s.screen === 'stockAdd' || s.screen === 'stockEdit') {
       path += ' › Gudang › '+(s.screen==='stockEdit'?'Edit stok':s.batch?'Tambah batch':'Tambah satuan');
       body=s.screen==='stockEdit' ? 'Isi saat ini:\n'+literal(decryptStock((await this.api.stockItem(s.stockId)).payload,this.dataKey))+'\n\nKirim seluruh isi pengganti (1–2000 karakter).' : s.batch ? 'Kirim batch sebagai teks atau file .txt UTF-8 maksimal 256 KiB.\nPisahkan unit dengan baris ---\nMaksimal 100 unit; masing-masing 1–2000 karakter. Seluruh batch diperiksa sebelum disimpan.' : 'Kirim isi satu paket barang (1–2000 karakter).';
-    } else if (s.screen === 'categories' || s.screen === 'variants' || s.screen === 'variant') {
-      const { categories, variants } = await this.api.catalog();
+    } else if (s.screen==='catalogGroupInput') {
+      path += s.groupId?' › Katalog › Ubah Nama Grup':' › Katalog › Tambah Grup';
+      body='Kirim nama grup katalog, maksimal 80 karakter.';
+    } else if (s.screen==='catalogGroupPicker') {
+      const {categories,groups=[]}=await this.api.catalog();
+      const category=categories.find(row=>row.id===s.categoryId);
+      if(!category)return this.show(ctx,{screen:'categories'},'Katalog sudah tidak tersedia.');
+      path += ' › Katalog › Pilih Grup';
+      body='Pilih grup untuk '+literal(category.name)+'.';
+      choices(catalogEntries([],groups).map(group=>({type:'assignCatalogGroup',id:group.id,label:group.name})));
+      if(category.group_id!=null)choices([{type:'assignCatalogGroup',id:null,label:'Lepas dari grup',buttonOnly:true}]);
+      if(!groups.length)body+='\nTambahkan grup terlebih dahulu dari halaman utama katalog.';
+    } else if (['categories','catalogGroup','variants','variant'].includes(s.screen)) {
+      const { categories, variants,groups=[] } = await this.api.catalog();
       const category = categories.find(c => c.id === s.categoryId);
       path += ' › Katalog';
-      if (s.screen === 'categories') {
-        list(categories, c => `${c.name} (${variants.filter(v => v.category_id === c.id && !v.archived).length})`, 'category');
-        body = categories.length ? '' : 'Belum ada katalog.';
-        choices([{ type: 'addCategory', label: 'Tambah katalog', buttonOnly:true }]);
+      if (s.screen === 'categories' || s.screen==='catalogGroup') {
+        const group=groups.find(row=>row.id===s.groupId);
+        if(s.screen==='catalogGroup' && !group)return this.show(ctx,{screen:'categories'},'Grup sudah dihapus.');
+        if(group)s.groupVersion=group.version;
+        path+=group?' › '+literal(group.name):'';
+        const entries=catalogEntries(categories,groups,group?.id);
+        choices(entries.map(item=>({type:item.type,id:item.id,
+          label:item.type==='catalogGroup' ? item.name+' · Grup' : item.name+' ('+variants.filter(v=>v.category_id===item.id && !v.archived).length+')',
+        })));
+        body=entries.length?'':'Belum ada katalog.';
+        if(group)choices([{type:'editCatalogGroup',label:'Ubah nama grup',buttonOnly:true},{type:'deleteCatalogGroup',label:'Hapus grup',buttonOnly:true}]);
+        else choices([{type:'addCategory',label:'Tambah katalog',buttonOnly:true},{type:'addCatalogGroup',label:'Tambah grup katalog',buttonOnly:true}]);
       } else if (s.screen === 'variants') {
         if (!category) return this.show(ctx, { screen: 'categories', back: { screen: 'home' } }, 'Katalog sudah dihapus atau tidak tersedia.');
         s.categoryVersion = category.version;
@@ -522,8 +555,10 @@ export class AdminNavigation {
           const price=listedPrice(v,previews);
           return `${v.name} · ${price==null?'Harga belum tersedia':money(price)}\nStatus: ${hasSupplierMarkup(v)?'Stok '+listedStock(v,previews):availability(v)}`;
         },'variant');
-        body = rows.length ? '' : 'Belum ada varian.';
+        const group=groups.find(row=>row.id===category.group_id);
+        body=[group?'Grup: '+literal(group.name):'',rows.length?'':'Belum ada varian.'].filter(Boolean).join('\n');
         choices([
+          {type:'pickCatalogGroup',label:group?'Pindahkan atau lepas grup':'Pilih grup',buttonOnly:true},
           {type:'promoteCategory',label:'Promosikan katalog',buttonOnly:true},
           {type:'addVariant',label:'Tambah varian',buttonOnly:true},
           {type:'renameCategory',label:'Ubah nama katalog',buttonOnly:true},
@@ -959,6 +994,28 @@ export class AdminNavigation {
     if (option.type === 'newBroadcast') return this.show(ctx, child(s, { screen: 'broadcastInput', draft: { key: randomUUID() } }));
     if (option.type === 'cancelBroadcast') return this.apply(ctx, child(s, { pending: { kind: 'cancelBroadcast' } }));
     if (option.type === 'order') return this.show(ctx, child(s, { screen: 'order', orderId: option.id }));
+    if(option.type==='catalogGroup')return this.show(ctx,child(s,{screen:'catalogGroup',groupId:option.id}));
+    if(option.type==='addCatalogGroup')return this.show(ctx,child(s,{screen:'catalogGroupInput',draft:{key:event+':catalog-group'}}));
+    if(option.type==='editCatalogGroup')return this.show(ctx,child(s,{screen:'catalogGroupInput',groupId:s.groupId,groupVersion:s.groupVersion}));
+    if(option.type==='deleteCatalogGroup'){
+      if(!option.confirmed)return this.show(ctx,child(s,{screen:'confirmDelete',deletion:{
+        option,origin:menuView(s),summary:'Hapus grup ini? Katalog di dalamnya kembali ke halaman utama.',
+      }}));
+      try {await this.api.catalogGroupAction(s.groupId,{mode:'delete',expectedVersion:s.groupVersion});}
+      catch(error){if(error.status===409)return this.show(ctx,{screen:'categories'},error.message);throw error;}
+      return this.show(ctx,{screen:'categories',back:{screen:'home'}},'Grup dihapus. Katalognya dipindah ke halaman utama.');
+    }
+    if(option.type==='pickCatalogGroup')return this.show(ctx,child(s,{screen:'catalogGroupPicker',categoryId:s.categoryId,categoryVersion:s.categoryVersion}));
+    if(option.type==='assignCatalogGroup'){
+      try {
+        await this.api.categoryAction(s.categoryId,{mode:'group',groupId:option.id,expectedVersion:s.categoryVersion});
+      } catch(error){
+        if(error.status===409)return this.show(ctx,s.back,error.message);
+        throw error;
+      }
+      const back={screen:'categories',back:{screen:'home'}};
+      return this.show(ctx,{screen:'variants',categoryId:s.categoryId,back:option.id===null?back:{screen:'catalogGroup',groupId:option.id,back}},'Grup katalog diperbarui.');
+    }
     if (option.type === 'category') return this.show(ctx, child(s, { screen: 'variants', categoryId: option.id }));
     if (option.type === 'addCategory') return this.show(ctx, child(s, { screen: 'addCategory', draft: { key: `${event}:category` } }));
     if (option.type === 'renameCategory' || option.type === 'deleteCategory') {

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { telegramActionLink } from './telegram.js';
 
-const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial','createOpenGiveaway','revokeGiveaway'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
+const mutates = option => ['sendPromotion','quantityCheckout','confirmDelete','cancelBroadcast','retry','toggleTestimonial','createOpenGiveaway','revokeGiveaway','assignCatalogGroup'].includes(option.type) || option.type === 'variantAction' && option.id !== 'delete' || option.type === 'orderAction' && !['contact','post'].includes(option.id) || ['approve','reject_proof','complete','refund','refund_complete','cancel','clear_cancel'].includes(option.id) || ['/done','/batal','/setujui'].includes(option.command);
 const navigation = o => ['back','home','help'].includes(o.type) || ['/menu','/kembali','/chat'].includes(o.command);
 const style = o => typeof o.inStock==='boolean' ? (o.inStock?'success':'danger') : /hapus|batalkan|refund|kosong|nonaktifkan/i.test(o.label) ? 'danger' : /setujui|selesai|ready|aktifkan|posting/i.test(o.label) ? 'success' : 'primary';
 const pageSize = 10;
@@ -23,8 +23,8 @@ export class InteractiveMenu {
     const startIndex=page*pageSize;
     const isCatalogDetail=menu.route==='buyer' && menu.view?.stage==='variant' ||
       menu.route==='admin' && menu.view?.screen==='variants';
-    const isCatalog=isCatalogDetail || menu.route==='buyer' && menu.view?.stage==='menu' ||
-      menu.route==='admin' && menu.view?.screen==='categories';
+    const isCatalog=isCatalogDetail || menu.route==='buyer' && ['menu','catalogGroup'].includes(menu.view?.stage) ||
+      menu.route==='admin' && ['categories','catalogGroup'].includes(menu.view?.screen);
     const shown=content.slice(startIndex,startIndex+pageSize).map((item,index)=>({...item,number:(isCatalog?startIndex:0)+index+1}));
     const named=menu.route==='admin' || menu.route==='order';
     const descriptions=shown.map(({option,number},index)=>{

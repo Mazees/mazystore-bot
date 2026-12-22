@@ -30,6 +30,8 @@ export class StoreApi {
   }
   health() { return this.db.prepare('SELECT 1 AS ok').first(); }
   catalog() { return this.call('/catalog'); }
+  catalogGroup(data) { return this.call('/catalog-groups','POST',data); }
+  catalogGroupAction(id,data) { return this.call('/catalog-groups/'+id,'POST',data); }
   category(data) { return this.call('/categories', 'POST', data); }
   categoryAction(id, data) { return this.call(`/categories/${id}`, 'POST', data); }
   adminSummary() { return this.call('/admin/summary'); }

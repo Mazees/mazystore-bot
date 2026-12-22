@@ -94,20 +94,30 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
         (args.action==='complete' && settings.enabled ? '\nAutotesti akan mencoba posting ke Channel Utama.' : '');
       return {text,testimonialEnabled:settings.enabled,testimonialChannel:settings.channelId};
     });
-  add('lihat_katalog',aiReadToolLabels.lihat_katalog,'Cari katalog dan varian berdasarkan nama. Offset membuka hasil berikutnya.',
-    {query:id,offset:{type:'integer',minimum:0}},[],async ({query='',offset=0})=>{
+  add('lihat_katalog',aiReadToolLabels.lihat_katalog,'Baca katalog, grup, dan varian berdasarkan nama. Gunakan groupId untuk katalog dalam grup. Offset membuka hasil varian berikutnya.',
+    {query:id,groupId:number,offset:{type:'integer',minimum:0}},[],async ({query='',groupId,offset=0})=>{
       const c=await api.catalog(), needle=query.toLowerCase();
-      const rows=c.variants.filter(v=>[v.name,c.categories.find(x=>x.id===v.category_id)?.name].join(' ').toLowerCase().includes(needle));
+      const groups=c.groups || [];
+      const groupNames=new Map(groups.map(group=>[group.id,group.name]));
+      const categories=c.categories.filter(row=>groupId===undefined || row.group_id===groupId)
+        .map(category=>({...category,groupName:groupNames.get(category.group_id) ?? null}));
+      const byId=new Map(categories.map(category=>[category.id,category]));
+      const rows=c.variants.filter(v=>{
+        const category=byId.get(v.category_id);
+        return category && [v.name,category.name,category.groupName].join(' ').toLowerCase().includes(needle);
+      });
+      const categoryIds=new Set(rows.map(row=>row.category_id));
       const page=rows.slice(offset,offset+30);
       const prices=await supplierPrices(api,page);
-      return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),
+      return {groups:groups.filter(group=>group.id===groupId || (groupId===undefined && group.name.toLowerCase().includes(needle))).slice(0,40),
+        categories:categories.filter(x=>[x.name,x.groupName].join(' ').toLowerCase().includes(needle) || categoryIds.has(x.id)).slice(0,40),
         total:rows.length,variants:page.map(v=>variantPriceView(v,prices))};
     });
-  add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Isi photoRef untuk image atau saat menambah katalog dengan foto.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},photoRef},['action'],
+  add('kelola_katalog','Sedang memperbarui katalog…','Tambah (add), ubah nama (rename), hapus (delete), atur foto (image), hapus foto (delete_image), pindahkan ke grup (group), atau lepas grup (ungroup). Cari ID dengan lihat_katalog. Untuk group wajib isi groupId. Saat menambah katalog, groupId opsional. Isi photoRef untuk foto.',{action:choices('add','rename','delete','image','delete_image','group','ungroup'),categoryId:number,groupId:number,name:{...string,maxLength:80},photoRef},['action'],
     async (a,ctx)=>{
       const name=a.name?.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('id-ID');
       const picture=a.action==='image' || a.action==='add' && a.photoRef ? selectPhoto(ctx,a.photoRef).buffer : null;
-      const current=a.action==='add' ? await api.category({name:requireValue(name,'Isi nama katalog.'),key:ctx.key}) : await category(a.categoryId);
+      const current=a.action==='add' ? await api.category({name:requireValue(name,'Isi nama katalog.'),key:ctx.key,groupId:a.groupId}) : await category(a.categoryId);
       if(ctx.expectedVersion!==undefined)version(current.version,ctx.expectedVersion);
       const key=imageKey(current.id);
       if(picture)local.authSet(key,picture.toString('base64'));
@@ -117,17 +127,40 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
         local.authSet(key,null);
         return {...current,hasImage:false};
       }
+      if(a.action==='group' || a.action==='ungroup'){
+        if(ctx.expectedVersion===undefined)throw new Error('Konfirmasi perpindahan katalog diperlukan.');
+        return api.categoryAction(current.id,{mode:'group',expectedVersion:ctx.expectedVersion,
+          groupId:a.action==='group'?requireValue(a.groupId,'Pilih grup katalog.'):null});
+      }
       const result=await api.categoryAction(current.id,{mode:a.action,expectedVersion:current.version,name:a.action==='rename'?requireValue(name,'Isi nama katalog.'):undefined});
       if(a.action==='delete')local.authSet(key,null);
       return result;
     },async a=>{
-      if(!['delete','delete_image'].includes(a.action))return;
+      if(!['delete','delete_image','group','ungroup'].includes(a.action))return;
       const current=await category(a.categoryId);
+      if(a.action==='group' || a.action==='ungroup'){
+        const group=a.action==='group' ? requireValue((await api.catalog()).groups?.find(row=>row.id===a.groupId),'Grup katalog tidak ditemukan.') : null;
+        return {text:group?'Pindahkan katalog '+current.name+' ke grup '+group.name+'?':'Lepas '+current.name+' dari grup dan tampilkan di halaman utama?',
+          expectedVersion:current.version};
+      }
       if(a.action==='delete_image'){
         const expectedImage=requireValue(imageVersion(local.authGet(imageKey(current.id))),'Katalog belum punya foto.');
         return {text:'Hapus gambar katalog '+current.name+'?',expectedVersion:current.version,expectedImage};
       }
       return {text:'Hapus katalog '+current.name+' beserta variannya?',expectedVersion:current.version};
+    });
+  add('kelola_grup_katalog','Sedang memproses perubahan grup katalog…',
+    'Tambah (add), ubah nama (rename), atau hapus (delete) grup katalog. Cari groupId dengan lihat_katalog. Penghapusan mengembalikan seluruh katalog grup ke halaman utama.',
+    {action:choices('add','rename','delete'),groupId:number,name:{...string,maxLength:80}},['action'],
+    async(a,ctx)=>{
+      if(a.action==='add')return api.catalogGroup({name:requireValue(a.name,'Isi nama grup katalog.'),key:ctx.key});
+      if(ctx.expectedVersion===undefined)throw new Error('Konfirmasi perubahan grup diperlukan.');
+      return api.catalogGroupAction(a.groupId,{mode:a.action,name:a.name,expectedVersion:ctx.expectedVersion});
+    },async a=>{
+      if(a.action==='add')return;
+      const group=requireValue((await api.catalog()).groups?.find(row=>row.id===a.groupId),'Grup katalog tidak ditemukan.');
+      const name=a.action==='rename'?requireValue(a.name?.trim(),'Isi nama grup baru.'):null;
+      return {text:name?'Ubah nama grup '+group.name+' menjadi '+name+'?':'Hapus grup '+group.name+'? Semua katalog di dalamnya kembali ke halaman utama.',expectedVersion:group.version};
     });
   add('kelola_varian',a=>({price:'Sedang memperbarui harga…',ready:a.ready?'Sedang menandai varian Ready…':'Sedang menandai varian Kosong…'})[a.action] || 'Sedang memperbarui varian…',
     'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah. Untuk varian supplier harga hasil perubahan adalah harga jual terkini; null berarti tidak tersedia. Baca lihat_katalog lagi jika ingin menampilkan harga varian lain.',

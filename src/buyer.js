@@ -1,3 +1,4 @@
+import { catalogEntries } from './catalog-groups.js';
 import { needsProof } from './proof.js';
 import { SocialLinks } from './social-links.js';
 import { available, availability } from './inventory.js';
@@ -118,20 +119,26 @@ export class BuyerNavigation {
     };
     const options = async (title, sections, state, entries, image) => {
       await save({ ...state, options: entries });
-      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',footer:state.stage === 'menu' ? this.socialLinks.footer() : '',stage:state.stage,view:{stage:state.stage,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage},image);
+      return this.menus.create(message.jid,{buyer:c.buyer,route:'buyer',footer:state.stage === 'menu' ? this.socialLinks.footer() : '',stage:state.stage,view:{stage:state.stage,groupId:state.groupId,categoryId:state.categoryId,variantId:state.variantId},options:entries,question:renderMessage(title,sections),edit:message.menuCard,page:message.navigationPage},image);
     };
-    const menu = async () => {
-      const { categories, variants } = await api.catalog();
-      const previews=await supplierPrices(api,variants);
-      const entries = categories.map(cat => {
+    const menu = async (groupId=null) => {
+      const {categories,variants,groups=[]}=await api.catalog();
+      const group=groups.find(item=>item.id===groupId);
+      if(groupId!==null && !group)return menu();
+      const items=catalogEntries(categories,groups,groupId);
+      const categoryIds=new Set(items.filter(item=>item.type==='category').map(item=>item.id));
+      const previews=await supplierPrices(api,variants.filter(v=>categoryIds.has(v.category_id)));
+      const entries=items.map(cat=>{
+        if(cat.type==='catalogGroup')return {type:cat.type,id:cat.id,label:cat.name+' · Grup'};
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
         const prices = rows.map(v => markUnavailable(listedStock(v,previews),`${v.name} · *${catalogPriceText(listedPrice(v,previews))}*`)).join('\n');
         const inStock=rows.some(v=>listedStock(v,previews)>0);
         return { type: 'category', id: cat.id, button: 'Katalog', inStock, label: `${inStock?cat.name:'~~'+cat.name+'~~'}\n${prices || 'Belum ada varian'}` };
       });
-      if (!entries.length) entries.push({type:'home',label:'Belum ada produk',button:'Katalog'});
-
-      return options('MAZY STORE | KATALOG', [categories.length?'Pilih produk yang ingin kamu pesan.\n────────────────────':'Belum ada produk.'], { stage: 'menu' }, entries);
+      if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
+      return options(group?.name || 'MAZY STORE | KATALOG',
+        [items.length?'Pilih grup atau produk yang ingin kamu buka.':'Belum ada produk.'],
+        {stage:group?'catalogGroup':'menu',groupId},entries);
     };
     const variants = async (categoryId) => {
       const catalog = await api.catalog();
@@ -143,7 +150,8 @@ export class BuyerNavigation {
         const stock=listedStock(v,previews);
         return {type:'variant',id:v.id,inStock:stock>0,label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
       });
-      entries.push({ type: 'home', label: 'Kembali ke katalog' }, { type: 'help', label: 'Hubungi admin' });
+      if(cat.group_id!=null)entries.push({type:'home',id:cat.group_id,label:'Kembali ke grup'});
+      entries.push({type:'home',label:'Katalog utama'},{type:'help',label:'Hubungi admin'});
       const picture=this.local.authGet('catalog-image:'+categoryId);
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
         picture ? Buffer.from(picture,'base64') : undefined);
@@ -245,9 +253,11 @@ export class BuyerNavigation {
     }
     if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');
     if(command==='/start')await this.transport.keyboard(message.jid);
-    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu();
+    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu(message.menuView?.groupId ?? null);
     const option = message.menuOption;
-    if(command==='/menu' || command==='/start' || option?.type==='home')return menu();
+    if(command==='/menu' || command==='/start')return menu();
+    if(option?.type==='home')return menu(option.id ?? null);
+    if(option?.type==='catalogGroup')return menu(option.id);
     if(option?.type==='category')return variants(option.id);
     if(option?.type==='variant')return quantity({variantId:option.id});
     if(option?.type==='quantitySet')return quantity({...message.menuView,quantity:option.quantity});

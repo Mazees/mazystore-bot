@@ -333,4 +333,30 @@ payment.gateway={
 assert.equal((await cancel(settled)).status,'processing');
 assert.equal((await store.order(settled.id)).cancel_requested,0);
 console.log('Supplier checkout, shared balance, expiry, delivery, timeout reconciliation, nested profiles, chained requests, local orders, and QRIS cancellation passed.');
+
+const {catalogEntries}=await import('../src/catalog-groups.js');
+const group=await call('/catalog-groups','POST',{name:'Video & Editing',key:'catalog-group-video'});
+const aiGroup=await call('/catalog-groups','POST',{name:'AI & Produktivitas',key:'catalog-group-ai'});
+assert.deepEqual(await call('/catalog-groups','POST',{name:group.name,key:'catalog-group-video'}),group);
+await assert.rejects(call('/catalog-groups','POST',{name:'video & editing',key:'duplicate-group'}),/sudah ada/);
+const capcut=await call('/categories','POST',{name:'CapCut Group Test',key:'group-capcut-fixture',groupId:group.id});
+const canva=await call('/categories','POST',{name:'Canva Group Test',key:'group-canva-fixture'});
+await call('/variants','POST',{mode:'add',id:'v-group-fixture',categoryId:capcut.id,name:'30 DAY',terms:'Fixture',price:16000});
+let catalog=await call('/catalog');
+assert.deepEqual(catalogEntries(catalog.categories.filter(row=>[capcut.id,canva.id].includes(row.id)),catalog.groups)
+  .map(row=>row.name),[aiGroup.name,canva.name,group.name]);
+assert.deepEqual(catalogEntries(catalog.categories,catalog.groups,group.id).map(row=>row.id),[capcut.id]);
+const moved=await call('/categories/'+canva.id,'POST',{mode:'group',groupId:group.id,expectedVersion:canva.version});
+assert.equal(moved.group_id,group.id);
+await assert.rejects(call('/categories/'+canva.id,'POST',{mode:'group',groupId:null,expectedVersion:canva.version}),/berubah/);
+const detached=await call('/categories/'+canva.id,'POST',{mode:'group',groupId:null,expectedVersion:moved.version});
+assert.equal(detached.group_id,null);
+const renamed=await call('/catalog-groups/'+group.id,'POST',{mode:'rename',name:'Studio Video',expectedVersion:group.version});
+await assert.rejects(call('/catalog-groups/'+group.id,'POST',{mode:'delete',expectedVersion:group.version}),/berubah/);
+await call('/catalog-groups/'+group.id,'POST',{mode:'delete',expectedVersion:renamed.version});
+catalog=await call('/catalog');
+assert.equal(catalog.categories.find(row=>row.id===capcut.id).group_id,null);
+assert.equal(catalog.categories.find(row=>row.id===capcut.id).version,capcut.version+1);
+assert(catalog.variants.some(row=>row.id==='v-group-fixture' && row.category_id===capcut.id));
+console.log('Catalog groups: alphabetical peers, assignment, concurrency and non-destructive deletion passed.');
 sqlite.close();

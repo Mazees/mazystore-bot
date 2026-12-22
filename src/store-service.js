@@ -99,11 +99,44 @@ export async function storeRequest(db, pathName, method, body) {
     }
   }
   if (resource === 'catalog' && method === 'GET') {
-    const [categories, variants] = await db.batch([
+    const [categories, variants, groups] = await db.batch([
       db.prepare('SELECT * FROM categories WHERE deleted=0 ORDER BY name COLLATE NOCASE, id'),
       db.prepare(`SELECT v.*,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='available') AS stock_available,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='reserved') AS stock_reserved,(SELECT COUNT(*) FROM inventory WHERE variant_id=v.id AND state='sold') AS stock_sold FROM variants v JOIN categories c ON c.id=v.category_id WHERE c.deleted=0 AND v.archived=0 ORDER BY v.category_id,v.price,v.name COLLATE NOCASE,v.id`),
+      db.prepare('SELECT id,name,version FROM catalog_groups ORDER BY name COLLATE NOCASE,id'),
     ]);
-    return { categories: categories.results, variants: variants.results };
+    return { categories: categories.results, variants: variants.results, groups: groups.results };
+  }
+  if (resource === 'catalog-groups' && method === 'POST' && !sub) {
+    const data=await bodyOf(request);
+    const name=typeof data.name==='string' ? data.name.normalize('NFKC').trim().replace(/\s+/g,' ') : '';
+    const nameKey=name.toLocaleLowerCase('id-ID');
+    const groupId=Number(id);
+    try {
+      if(!id){
+        if(!text(name,80) || !text(data.key,250))fail(400,'Nama grup wajib 1–80 karakter.');
+        await sql(db,'INSERT INTO catalog_groups(name,name_key,request_key) VALUES (?,?,?) ON CONFLICT(request_key) DO NOTHING',name,nameKey,data.key).run();
+        const group=await sql(db,'SELECT id,name,version FROM catalog_groups WHERE request_key=?',data.key).first();
+        if(group.name!==name)fail(409,'Permintaan grup ini sudah dipakai.');
+        return group;
+      }
+      if(!Number.isSafeInteger(groupId) || groupId<1 || !Number.isSafeInteger(data.expectedVersion) || data.expectedVersion<0 ||
+        !['rename','delete'].includes(data.mode) || (data.mode==='rename' && !text(name,80)))fail(400,'Perubahan grup tidak valid.');
+      if(data.mode==='delete'){
+        const [,result]=await db.batch([
+          sql(db,`UPDATE categories SET group_id=NULL,version=version+1 WHERE group_id=?
+            AND EXISTS (SELECT 1 FROM catalog_groups WHERE id=? AND version=?)`,groupId,groupId,data.expectedVersion),
+          sql(db,'DELETE FROM catalog_groups WHERE id=? AND version=?',groupId,data.expectedVersion),
+        ]);
+        if(!result.meta.changes)fail(409,'Grup berubah atau sudah dihapus.');
+        return {id:groupId,deleted:true};
+      }
+      const result=await sql(db,'UPDATE catalog_groups SET name=?, name_key=?, version=version+1 WHERE id=? AND version=?',name,nameKey,groupId,data.expectedVersion).run();
+      if(!result.meta.changes)fail(409,'Grup berubah atau sudah dihapus.');
+      return sql(db,'SELECT id,name,version FROM catalog_groups WHERE id=?',groupId).first();
+    } catch(error){
+      if(String(error).includes('UNIQUE'))fail(409,'Nama grup katalog sudah ada.');
+      throw error;
+    }
   }
   if (resource === 'categories' && method === 'POST' && !id) {
     const data = await bodyOf(request);
@@ -115,7 +148,13 @@ export async function storeRequest(db, pathName, method, body) {
       if (previous.name !== name) fail(409, 'Permintaan katalog ini sudah dipakai. Mulai penambahan baru.');
       return previous;
     }
-    try { await sql(db, 'INSERT INTO categories(name,request_key) VALUES (?,?)', name, data.key).run(); }
+    const groupId=data.groupId ?? null;
+    if(groupId!==null && (!Number.isSafeInteger(groupId) || groupId<1))fail(400,'Grup katalog tidak valid.');
+    try {
+      const inserted=await sql(db,`INSERT INTO categories(name,request_key,group_id)
+        SELECT ?,?,? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM catalog_groups WHERE id=?)`,name,data.key,groupId,groupId,groupId).run();
+      if(!inserted.meta.changes)fail(409,'Grup katalog sudah tidak tersedia.');
+    }
     catch (error) {
       const retry = await sql(db, 'SELECT * FROM categories WHERE request_key=?', data.key).first();
       if (retry && retry.name === name) return retry;
@@ -127,7 +166,7 @@ export async function storeRequest(db, pathName, method, body) {
   if (resource === 'categories' && method === 'POST' && id && !sub) {
     const data = await bodyOf(request);
     const categoryId = Number(id);
-    if (!Number.isSafeInteger(categoryId) || categoryId < 1 || !['rename','delete'].includes(data.mode) || !Number.isSafeInteger(data.expectedVersion) || data.expectedVersion < 0) fail(400, 'Perubahan katalog tidak valid.');
+    if (!Number.isSafeInteger(categoryId) || categoryId < 1 || !['rename','delete','group'].includes(data.mode) || !Number.isSafeInteger(data.expectedVersion) || data.expectedVersion < 0) fail(400, 'Perubahan katalog tidak valid.');
     const current = await sql(db, 'SELECT * FROM categories WHERE id=?', categoryId).first();
     if (!current) fail(404, 'Katalog tidak ditemukan.');
     if (current.deleted) {
@@ -139,6 +178,14 @@ export async function storeRequest(db, pathName, method, body) {
     if (current.version !== data.expectedVersion) {
       if (data.mode === 'rename' && current.name === name) return current;
       fail(409, 'Katalog berubah. Periksa detail terbaru.');
+    }
+    if(data.mode==='group'){
+      const groupId=data.groupId;
+      if(groupId!==null && (!Number.isSafeInteger(groupId) || groupId<1))fail(400,'Grup katalog tidak valid.');
+      const result=await sql(db,`UPDATE categories SET group_id=?,version=version+1 WHERE id=? AND deleted=0 AND version=?
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM catalog_groups WHERE id=?))`,groupId,categoryId,current.version,groupId,groupId).run();
+      if(!result.meta.changes)fail(409,'Katalog atau grup berubah. Periksa detail terbaru.');
+      return sql(db,'SELECT * FROM categories WHERE id=?',categoryId).first();
     }
     if (data.mode === 'delete' && await sql(db,"SELECT o.id FROM orders o JOIN variants v ON v.id=o.variant_id WHERE v.category_id=? AND o.delivery_mode='auto' AND o.status NOT IN ('completed','cancelled','refunded')",categoryId).first()) fail(409,'Katalog memiliki order otomatis aktif.');
     let result;

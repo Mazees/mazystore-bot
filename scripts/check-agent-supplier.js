@@ -130,3 +130,28 @@ assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{}))
 mutationResult={...liveVariant,supplier_id:null,supplier_markup:null};
 assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{})).price,30000);
 console.log('Variant mutation returns live supplier price or unavailable, and preserves local pricing.');
+
+const catalogCalls=[];
+const category={id:6,name:'CAPCUT PRO',version:3,group_id:null};
+const agentGroup={id:9,name:'Video & Editing',version:2};
+const groupedTools=adminAiTools({admin:{local,api:{
+  catalog:async()=>({categories:[category],variants:[],groups:[agentGroup]}),
+  category:async args=>{catalogCalls.push(['addCatalog',args]);return category;},
+  categoryAction:async (id,args)=>catalogCalls.push(['catalogAction',id,args]),
+  catalogGroup:async args=>catalogCalls.push(['addGroup',args]),
+  catalogGroupAction:async (id,args)=>catalogCalls.push(['groupAction',id,args]),
+}}}).definitions;
+const groupsTool=groupedTools.get('kelola_grup_katalog');
+const catalogTool=groupedTools.get('kelola_katalog');
+assert.deepEqual((await groupedTools.get('lihat_katalog').execute({query:'Video'})).groups,[agentGroup]);
+await groupsTool.execute({action:'add',name:'AI & Produktivitas'},{key:'agent-group'});
+await catalogTool.execute({action:'add',name:'CapCut',groupId:9},{key:'agent-catalog'});
+const groupChange={action:'group',categoryId:6,groupId:9};
+await assert.rejects(catalogTool.execute(groupChange,{}),/Konfirmasi/);
+await catalogTool.execute(groupChange,await catalogTool.confirm(groupChange));
+const groupDelete={action:'delete',groupId:9};
+await groupsTool.execute(groupDelete,await groupsTool.confirm(groupDelete));
+assert.deepEqual(catalogCalls[1][1],{name:'CAPCUT',key:'agent-catalog',groupId:9});
+assert.deepEqual(catalogCalls[2],['catalogAction',6,{mode:'group',groupId:9,expectedVersion:3}]);
+assert.deepEqual(catalogCalls[3],['groupAction',9,{mode:'delete',name:undefined,expectedVersion:2}]);
+console.log('Agent catalog and group tools are available together and honor confirmation.');
