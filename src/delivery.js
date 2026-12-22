@@ -1,3 +1,4 @@
+import { deliveryPayload } from './delivery-message.js';
 import { randomBytes } from 'node:crypto';
 import { encryptStock, decryptStock } from './inventory.js';
 import { renderMessage } from './ui.js';
@@ -29,9 +30,7 @@ export class AutoDelivery {
           if(items.length!==order.quantity)throw Error('Alokasi stok tidak lengkap.');
           await this.api.delivery(order.id,{mode:'prepare',parts:items.map((item,index)=>({
             waId:randomBytes(16).toString('hex'),
-            payload:encryptStock(renderMessage('MAZY STORE · BARANG',[
-              `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nBarang ${index+1}/${items.length}`,
-            ])+'\n\n'+decryptStock(item.payload,this.config.dataKey)+'\n\nSimpan rincian barang ini dengan aman. /chat untuk bantuan admin.',this.config.dataKey),
+            payload:encryptStock(deliveryPayload(order,decryptStock(item.payload,this.config.dataKey),{part:`Barang ${index+1}/${items.length}`,footer:'Simpan rincian barang ini dengan aman. /chat untuk bantuan admin.'}),this.config.dataKey),
           }))});
           ({parts}=await this.api.deliveryParts(order.id));
         }

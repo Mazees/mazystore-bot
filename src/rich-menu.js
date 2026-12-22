@@ -2,8 +2,8 @@ import { telegramMarkdown } from './ai-markdown.js';
 
 const inline=value=>telegramMarkdown(value,{template:true,empty:''}).join('\n').replace(/<\/?(?:pre|blockquote)>/g,'').replace(/\n+/g,'<br>');
 export const richTable=(headers,rows)=>rows.length?'<table bordered striped>'+
-  (headers.length?'<tr>'+headers.map(value=>'<th>'+inline(value)+'</th>').join('')+'</tr>':'')+
-  rows.map(row=>'<tr>'+row.map(value=>'<td>'+inline(String(value ?? ''))+'</td>').join('')+'</tr>').join('')+'</table>':'';
+  (headers.length?'<tr>'+headers.map((value,index)=>'<th'+(index===0 && headers[0]==='Menu'?' align="center"':'')+'>'+ inline(value)+'</th>').join('')+'</tr>':'')+
+  rows.map(row=>'<tr>'+row.map((value,index)=>'<td'+(index===0 && headers[0]==='Menu'?' align="center"':'')+'>'+ inline(String(value ?? ''))+'</td>').join('')+'</tr>').join('')+'</table>':'';
 
 export function richDescription(source) {
   const lines=source.split('\n').filter(line=>!/^\s*[┏┗━─]/.test(line)).map(line=>line.replace(/^┃\s*/, ''));

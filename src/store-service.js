@@ -1,3 +1,4 @@
+import { validateDeliveryTemplate } from './delivery-message.js';
 import { inventoryRoute } from './store-inventory.js';
 import { paymentDue, unpublishedAutoQr } from './payment-deadline.js';
 import { giveawayRoute } from './store-giveaway.js';
@@ -242,6 +243,10 @@ export async function storeRequest(db, pathName, method, body) {
       if (typeof v.ready !== 'boolean') fail(400, 'Status ready tidak valid.');
       if (v.ready && current.archived) fail(409, 'Varian lama tidak tersedia. Tambahkan varian baru.');
       await update('ready=?', Number(v.ready));
+    } else if (v.mode === 'delivery_template') {
+      if(!current.supplier_id)fail(409,'Pesan Penyerahan hanya untuk varian supplier.');
+      try {validateDeliveryTemplate(v.value);}catch(error){fail(400,error.message);}
+      await update('delivery_template=?',v.value);
     } else if (v.mode === 'name' || v.mode === 'terms') {
       if (!text(v.value, v.mode === 'name' ? 120 : 2000)) fail(400, 'Nilai tidak valid.');
       await update(`${v.mode}=?`, v.value);

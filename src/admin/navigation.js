@@ -573,6 +573,7 @@ export class AdminNavigation {
         ]);
         body = `${variantDetails(variant,listedPrice(variant,previews),hasSupplierMarkup(variant)?listedStock(variant,previews):null,supplier?.name)}\n\n${choices([
           ...(!hasSupplierMarkup(variant)?[{ type: 'edit', id: 'price', label: 'Ubah harga' }]:[]), { type: 'edit', id: 'name', label: 'Ubah nama' }, { type: 'edit', id: 'terms', label: 'Ubah deskripsi' },
+          ...(variant.supplier_id?[{type:'edit',id:'delivery_template',label:'Atur Pesan Penyerahan'}]:[]),
           ...(variant.delivery_mode === 'auto' ? [
             {type:'addStock',label:'Tambah stok satuan'},
             {type:'addStock',batch:true,label:'Tambah stok batch'},
@@ -720,7 +721,7 @@ export class AdminNavigation {
       body = `Nama sekarang: ${s.pending.oldName}\n\nKetik nama baru (1–80 karakter).`;
     } else if (s.screen === 'input') {
       path += s.orderId ? ' › Pesanan › Alasan' : ' › Katalog › Ubah varian';
-      body = s.orderId ? `${actionLabels[s.pending.action]}\nOrder: ${s.orderId}\n\nKetik alasan (1–2000 karakter).` : s.pending.field === 'price' ? 'Ketik harga baru dalam rupiah, angka saja.\nContoh: 90000' : `Ketik ${s.pending.field === 'name' ? 'nama baru (maksimal 120 karakter)' : 'deskripsi baru (maksimal 2000 karakter)'}.`;
+      body = s.pending?.field==='delivery_template' ? 'Kirim Pesan Penyerahan untuk varian supplier ini (maksimal 2000 karakter).\n\n{item}: isi barang otomatis, ditampilkan dalam blok kode.\n{produk}: nama produk.\n{varian}: nama varian.\n{id_pesanan}: ID pesanan.\n\nGunakan {item} maksimal satu kali. Jika tidak dicantumkan, barang muncul sebelum pesan. Kirim - untuk kembali ke pesan bawaan.\n\nContoh:\n{item}\n\nTerima kasih sudah membeli {produk}! Hubungi admin jika ada kendala.' : s.orderId ? `${actionLabels[s.pending.action]}\nOrder: ${s.orderId}\n\nKetik alasan (1–2000 karakter).` : s.pending.field === 'price' ? 'Ketik harga baru dalam rupiah, angka saja.\nContoh: 90000' : `Ketik ${s.pending.field === 'name' ? 'nama baru (maksimal 120 karakter)' : 'deskripsi baru (maksimal 2000 karakter)'}.`;
     } else if (s.screen === 'add') {
       path += ' › Katalog › Tambah varian';
       body = { name: 'Langkah 1/3\nKetik nama varian (maksimal 120 karakter).', price: `Langkah 2/3\nNama: ${s.draft.name}\n\nKetik harga dalam rupiah, angka saja.`, terms: `Langkah 3/3\n${s.draft.name} · ${money(s.draft.price)}\n\nKetik deskripsi (maksimal 2000 karakter).` }[s.step];
@@ -1138,7 +1139,7 @@ export class AdminNavigation {
       pending.value = Number(text);
     } else {
       if (!text || text.length > (pending.field === 'name' ? 120 : 2000)) return this.show(ctx, s, 'Isian kosong atau terlalu panjang.');
-      pending.value = text;
+      pending.value = pending.field==='delivery_template' && text==='-' ? '' : text;
     }
     return this.apply(ctx, child(s, { orderId: s.orderId, variantId: s.variantId, categoryId: s.categoryId, pending }));
   }
@@ -1192,7 +1193,7 @@ export class AdminNavigation {
       return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, 'Varian dibuat dengan status Kosong. Periksa sebelum menandainya Ready.');
     }
     if (pending.kind === 'variant') {
-      const v = await this.api.variant({ id: s.variantId, mode: pending.field, expectedVersion: pending.version, ...(pending.field === 'price' ? { price: pending.value } : ['name','terms'].includes(pending.field) ? { value: pending.value } : pending.field === 'ready' ? { ready: pending.ready } : pending.field === 'delivery' ? {deliveryMode:pending.deliveryMode} : {}) });
+      const v = await this.api.variant({ id: s.variantId, mode: pending.field, expectedVersion: pending.version, ...(pending.field === 'price' ? { price: pending.value } : ['name','terms','delivery_template'].includes(pending.field) ? { value: pending.value } : pending.field === 'ready' ? { ready: pending.ready } : pending.field === 'delivery' ? {deliveryMode:pending.deliveryMode} : {}) });
       if (v.deleted) return this.show(ctx, { screen: 'variants', categoryId: v.category_id, back: { screen: 'categories' } }, 'Varian dihapus permanen. Pesanan lama tetap tersimpan.');
       return this.show(ctx, { screen: 'variant', variantId: v.id, categoryId: v.category_id, back: { screen: 'variants', categoryId: v.category_id } }, 'Perubahan tersimpan.');
     }

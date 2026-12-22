@@ -1,3 +1,4 @@
+import { deliveryPayload } from './delivery-message.js';
 import { randomBytes } from 'node:crypto';
 import { encryptStock, decryptStock } from './inventory.js';
 import { field, moneyValue, profileFrom, supplierFault, supplierRequest } from './supplier-profile.js';
@@ -297,9 +298,8 @@ export class Suppliers {
   }
 
   async deliver(order,goods,ref) {
-    const payload=encryptStock(renderMessage('MAZY STORE · BARANG',[
-      `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}`,
-    ])+'\n\n'+goods,this.key);
+    const variant=await this.sql('SELECT delivery_template FROM variants WHERE id=?',order.variant_id).first();
+    const payload=encryptStock(deliveryPayload(order,goods,{template:variant?.delivery_template || ''}),this.key);
     const waId=randomBytes(16).toString('hex');
     await this.db.batch([
       this.sql(`INSERT OR IGNORE INTO deliveries(order_id,part,wa_id,payload)

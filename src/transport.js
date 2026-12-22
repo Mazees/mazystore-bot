@@ -1,3 +1,4 @@
+import { deliveryMessage } from './delivery-message.js';
 import { readFile } from 'node:fs/promises';
 import { needsProof, proofKeyboard, proofCaption } from './proof.js';
 import { createHash } from 'node:crypto';
@@ -11,19 +12,6 @@ import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
 import { paymentDeadline, paymentDeadlineText } from './payment-deadline.js';
 import { chatSessionKeyboard, isPrivateTicketForum } from './tickets.js';
 import { claimMessage, isClaimMessage } from './contact.js';
-
-const deliveryTitle = 'MAZY STORE | BARANG';
-const deliveryHeader = renderMessage(deliveryTitle);
-const deliveryTitleOffset = deliveryHeader.indexOf('*');
-
-function deliveryMessage(text) {
-  if (!text.startsWith(deliveryHeader+'\n\n')) return {text,plain:true};
-  return {
-    text:deliveryHeader.replace('*'+deliveryTitle+'*',deliveryTitle)+text.slice(deliveryHeader.length),
-    plain:true,
-    entities:[{type:'bold',offset:deliveryTitleOffset,length:deliveryTitle.length}],
-  };
-}
 
 export class Transport {
   constructor(store, api, config) { this.menus=new InteractiveMenu(store,this);this.store = store; this.api = api; this.config = config; this.client = null; this.draining = false; this.mapping = false; this.nextBroadcastAt = 0; this.blockedUntil=0; }
@@ -57,7 +45,7 @@ export class Transport {
     let text=content.text || content.caption || '';
     const link=!content.standardMarkdown && !content.html && !content.plain && !content.markup && telegramActionLink(text);
     if(link){content={...content,markup:{inline_keyboard:[[{text:/CLAIM/.test(text)?'CLAIM':'Buka chat',url:link,style:'primary'}]]}};text=text.replace(link,'').trim();}
-    const chunks=content.plain ? splitMessage(text,4000) : content.html ? [text] : telegramMarkdown(text,{template:!content.standardMarkdown,empty:text});
+    const chunks=content.htmlChunks || (content.plain ? splitMessage(text,4000) : content.html ? [text] : telegramMarkdown(text,{template:!content.standardMarkdown,empty:text}));
     const caption=chunks[0];
     const captionFits=chunks.length===1 && (content.plain ? caption : telegramPlain(caption)).length<=1024;
     const parse_mode=content.plain?undefined:'HTML';
