@@ -33,6 +33,7 @@ export function deliveryMessage(payload) {
     if(boundary<0)return {text:payload,plain:true};
     data={header:payload.slice(0,boundary),segments:[{item:payload.slice(boundary+2)}]};
   }
+  const rich=[];
   const parts=telegramMarkdown(data.header,{template:true}).map(text=>({html:text,rich:'<p>'+text.replaceAll('\n','<br>')+'</p>'}));
   const split=(value,limit)=>{
     const chunks=[];let chunk='';
@@ -43,30 +44,28 @@ export function deliveryMessage(payload) {
     if(chunk)chunks.push(chunk);
     return chunks;
   };
+  rich.push(...parts.map(part=>part.rich));
   for(const segment of data.segments){
     if(segment.item!==undefined){
-      const itemChunks=split(segment.item,3500);
-      const total=split(segment.item,1024).length;
-      let number=0;
-      for(const chunk of itemChunks){
-        const code='<code>'+html(chunk)+'</code>';
-        const buttons=split(chunk,1024).map(value=>{
-          number++;
-          const attribute=html(value).replaceAll('"','&quot;').replaceAll('\r','&#13;').replaceAll('\n','&#10;');
-          return '<tg-button type="copy_text" text="'+attribute+'">'+(total===1?'Salin Barang':'Salin Bagian '+number)+'</tg-button>';
-        });
-        parts.push({html:code,rich:'<p>'+code+'</p><tg-button-row>'+buttons.join('')+'</tg-button-row>'});
+      const item=segment.item;
+      for(const chunk of split(item,3500))parts.push({html:'<code>'+html(chunk)+'</code>'});
+      if(item.length>256){
+        rich.push('<pre><code class="language-text">'+html(item)+'</code></pre>');
+      }else if(item){
+        const attribute=html(item).replaceAll('"','&quot;').replaceAll('\r','&#13;').replaceAll('\n','&#10;');
+        rich.push('<p><code>'+html(item)+'</code></p><tg-button-row><tg-button type="copy_text" text="'+attribute+'">Salin Barang</tg-button></tg-button-row>');
       }
     }else for(const text of telegramMarkdown(segment.text,{template:true,empty:''})){
-      parts.push({html:text,rich:'<p>'+text.replaceAll('\n','<br>')+'</p>'});
+      parts.push({html:text});
+      rich.push('<p>'+text.replaceAll('\n','<br>')+'</p>');
     }
   }
-  const htmlChunks=[],richChunks=[];
+  const htmlChunks=[];
   let size=0;
   for(const part of parts.filter(part=>part.html)){
     if(htmlChunks.length && size+part.html.length+2<=3800){
-      htmlChunks[htmlChunks.length-1]+='\n\n'+part.html;richChunks[richChunks.length-1]+=part.rich;size+=part.html.length+2;
-    }else{htmlChunks.push(part.html);richChunks.push(part.rich);size=part.html.length;}
+      htmlChunks[htmlChunks.length-1]+='\n\n'+part.html;size+=part.html.length+2;
+    }else{htmlChunks.push(part.html);size=part.html.length;}
   }
-  return {text:'',htmlChunks,richChunks,html:true};
+  return {text:'',htmlChunks,richHtml:rich.join(''),html:true};
 }
