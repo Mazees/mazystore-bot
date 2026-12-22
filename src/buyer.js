@@ -137,7 +137,7 @@ export class BuyerNavigation {
       });
       if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
       return options(group?.name || 'MAZY STORE | KATALOG',
-        [items.length?'Pilih dari katalog.':'Belum ada produk.'],
+        [items.length?'Pilih menu.':'Belum ada produk.'],
         {stage:group?'catalogGroup':'menu',groupId},entries);
     };
     const variants = async (categoryId) => {
@@ -150,7 +150,7 @@ export class BuyerNavigation {
         const stock=listedStock(v,previews);
         return {type:'variant',id:v.id,inStock:stock>0,label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
       });
-      if(cat.group_id!=null)entries.push({type:'home',id:cat.group_id,label:'Kembali ke grup'});
+      if(cat.group_id!=null)entries.push({type:'home',id:cat.group_id,label:'Kembali'});
       entries.push({type:'home',label:'Katalog utama'},{type:'help',label:'Hubungi admin'});
       const picture=this.local.authGet('catalog-image:'+categoryId);
       return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
