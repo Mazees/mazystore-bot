@@ -1,3 +1,4 @@
+import { preserveRichLineBreaks } from './ai-rich.js';
 import { deliveryMessage } from './delivery-message.js';
 import { readFile } from 'node:fs/promises';
 import { needsProof, proofKeyboard, proofCaption } from './proof.js';
@@ -33,7 +34,7 @@ export class Transport {
     if(content.richHtml || content.richMarkdown!==undefined){
       const image=content.image;
       const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;
-      const rich_message={...(content.richMarkdown!==undefined?{markdown:(image?'<img src="tg://photo?id=banner"/>\n\n':'')+content.richMarkdown}:{html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml}),...(media?{media}:{})};
+      const rich_message={...(content.richMarkdown!==undefined?{markdown:(image?'<img src="tg://photo?id=banner"/>\n\n':'')+preserveRichLineBreaks(content.richMarkdown)}:{html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml}),...(media?{media}:{})};
       const payload={chat_id,rich_message,reply_markup:content.markup};
       const edit=content.edit;
       let sent;

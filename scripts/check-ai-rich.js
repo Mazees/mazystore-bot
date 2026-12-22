@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {showRichAi,richAiInstructions} from '../src/ai-rich.js';
+import {showRichAi,richAiInstructions,preserveRichLineBreaks} from '../src/ai-rich.js';
 import {AdminAi} from '../src/admin-ai.js';
 const calls=[];
 const client={call:async(method,payload)=>{calls.push({method,payload});return {message_id:100};}};
@@ -31,6 +31,16 @@ await assert.rejects(showRichAi({call:async()=>{failedCalls++;throw new Error('T
 assert.equal(failedCalls,1);
 const long='## Jawaban panjang\n\n'+('Baris **tebal**\n'.repeat(800));
 await showRichAi(client,{chatId:123,source:long});
-assert.equal(calls.at(-1).payload.rich_message.markdown,long.trim());
+assert.equal(calls.at(-1).payload.rich_message.markdown.replace(/  \n/g,'\n'),long.trim());
 assert(richAiInstructions.includes('tabel asli'));
 console.log('Rich AI replies retain Markdown and HTML tables, long output, confirmations, topic replies and safe edit fallback.');
+
+const bullets='• Akses semua fitur premium CapCut Pro\n• 1.200 AI credits per bulan\n• Semua template premium terbuka';
+assert.equal(preserveRichLineBreaks(bullets),'• Akses semua fitur premium CapCut Pro  \n• 1.200 AI credits per bulan  \n• Semua template premium terbuka');
+assert.equal(preserveRichLineBreaks(table),table);
+const literalCode='```text\nline one\nline two\n```';
+assert.equal(preserveRichLineBreaks(literalCode),literalCode);
+assert.equal(preserveRichLineBreaks('`line one\nline two`'),'`line one\nline two`');
+assert.equal(preserveRichLineBreaks('**Judul**\nBaris berikutnya'),'**Judul**  \nBaris berikutnya');
+assert.equal(preserveRichLineBreaks('Paragraf satu\n\nParagraf dua'),'Paragraf satu\n\nParagraf dua');
+console.log('Rich paragraph line breaks and Unicode bullets are preserved without modifying tables or code.');
