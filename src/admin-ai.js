@@ -431,7 +431,6 @@ export class AdminAi {
         runSignal.throwIfAborted();
         if(pending)return {status:'menunggu_konfirmasi',message:'Selesaikan konfirmasi tindakan pertama sebelum tindakan lain.'};
         label=toolLabel(def,args.items?.[0] || args);
-        if(def.confirm && !['siapkan_promosi','siapkan_broadcast'].includes(name))label='Sedang memeriksa rincian tindakan…';
         refresh();
         const ctx=this.actionContext(client,{...attachment,photos,readDocument,signal:runSignal,key:'ai:'+randomUUID()});
         try {
