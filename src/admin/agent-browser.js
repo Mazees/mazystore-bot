@@ -168,6 +168,36 @@ export class AgentBrowser {
     return result?.value;
   }
 
+  async previewFrame() {
+    const tab=this.tab;
+    const state=()=>this.evaluate(()=>{
+      const url=new URL(location.href);
+      const privatePath=/(?:^|\/)(?:login|signin|sign-in|sign_up|signup|oauth|authorize|account|checkout|payment|otp)(?:\/|$)/i.test(url.pathname);
+      const privateQuery=[...url.searchParams.keys()].some(key=>/token|secret|password|otp|api.?key|^(?:code|session)$/i.test(key));
+      const privateField=document.querySelector('input[type=password], [autocomplete=one-time-code], iframe[src*="captcha"], [class*="captcha"], [name*="otp" i]');
+      const enteredValue=[...document.querySelectorAll('input, textarea, select, [contenteditable=true]')].some(node=>{
+        if(node.type==='file')return Boolean(node.files?.length);
+        if(node.type==='hidden')return false;
+        if(node.isContentEditable)return Boolean(node.textContent?.trim());
+        if(node.tagName==='SELECT')return [...node.options].some(option=>option.selected && !option.defaultSelected) && node.selectedIndex!==0;
+        return Boolean(node.value && node.value!==node.defaultValue);
+      });
+      return {url:url.href,host:url.hostname,publicPage:url.protocol==='https:' && document.readyState!=='loading',
+        restricted:Boolean(privatePath || privateQuery || privateField || enteredValue)};
+    });
+    const before=await state();
+    if(this.previewHidden || before.restricted)return {restricted:true};
+    if(!before.publicPage)return null;
+    const {data}=await this.page('Page.captureScreenshot',{format:'png',
+      clip:{x:0,y:0,width:1920,height:1080,scale:0.5625}});
+    const after=await state();
+    if(this.previewHidden || after.restricted)return {restricted:true};
+    if(tab!==this.tab || before.url!==after.url || !after.publicPage || typeof data!=='string' || data.length>1400000)return null;
+    const image=Buffer.from(data,'base64');
+    if(!image.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return null;
+    return {image,host:after.host};
+  }
+
   async upload(selector,buffer,name) {
     await this.page('DOM.enable');
     const {root:{nodeId}}=await this.page('DOM.getDocument');
@@ -178,6 +208,7 @@ export class AgentBrowser {
     const filename=basename(name || 'attachment').replace(/[^a-zA-Z0-9._-]/g,'_');
     const path=join(folder,!filename || /^\.{1,2}$/.test(filename)?'attachment':filename);
     await writeFile(path,buffer,{mode:0o600,flag:'wx'});
+    this.previewHidden=true;
     await this.page('DOM.setFileInputFiles',{nodeId:input,files:[path]});
     return {message:'File sudah dipilih pada halaman.'};
   }
@@ -195,6 +226,7 @@ export class AgentBrowser {
       const target=await browserUrl(url);
       const navigation=await this.page('Page.navigate',{url:target.href});
       if(navigation.errorText)throw new Error('Halaman gagal dimuat oleh Lightpanda.');
+      this.previewHidden=false;
       return {tab:this.tab,message:'Halaman dibuka. Gunakan inspect untuk membaca isi.'};
     }
     if(action==='back'){
@@ -238,6 +270,7 @@ export class AgentBrowser {
       return {message:'Halaman digulir.'};
     }
     if(!selector)throw new Error('Sertakan selector elemen dari halaman.');
+    if(action==='type' || action==='select')this.previewHidden=true;
     const result=await this.evaluate((kind,query,input)=>{
       const node=document.querySelector(query);
       if(!node)return {error:'Elemen tidak ditemukan.'};

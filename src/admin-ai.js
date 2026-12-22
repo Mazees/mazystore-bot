@@ -1,3 +1,4 @@
+import { BrowserPreview } from './admin/browser-preview.js';
 import { randomUUID } from 'node:crypto';
 import { ReActAgent, createResponsesProvider } from 'react-agent-js';
 import { Telegram, html, telegramId } from './telegram.js';
@@ -275,6 +276,7 @@ export class AdminAi {
       Boolean(webDocument && /baca|ringkas|spesifikasi|dokumentasi/i.test(text));
     if(web){
       this.webMode=true;
+      this.browserPreview=new BrowserPreview({client,chatId:this.chatId,getBrowser:()=>this.browser});
       const previousApproval=this.local.authGet(activeApprovalKey(settings.botId));
       if(previousApproval)await this.closeBrowser();
       this.clearApproval(settings.botId);
@@ -374,6 +376,7 @@ export class AdminAi {
       return this.show(client,bubble.message_id,signal.aborted?'Proses AI dihentikan.':error.message || 'Foto gagal diproses.');
     }
     const {web}=attachment;
+    const preview=web?this.browserPreview:null;
     const {tools}=this.actions(client,web);
     let documentPart;
     const readDocument=part=>{
@@ -457,7 +460,8 @@ export class AdminAi {
             return {status:'menunggu_konfirmasi',message:'Admin harus menekan tombol Konfirmasi.'};
           }
           if(!web && !readOnlyTools.has(name))attempted.add(signature);
-          const result=await def.execute(args,ctx);
+          const execute=()=>def.execute(args,ctx);
+          const result=await (preview && name==='browser' ? preview.during(execute,label) : execute());
           if(name==='kelola_stok'){this.stockText=null;if(attachment.document===this.stockDocument?.document)this.stockDocument=null;}
           if(!readOnlyTools.has(name))changed=true;
           return result;
@@ -485,6 +489,7 @@ export class AdminAi {
       clearTimeout(timer);
       await progress;
     }
+    await preview?.finish(runSignal.aborted?'Dihentikan':pending?'Menunggu konfirmasi':'Tampilan terakhir');
     if(web && (runSignal.aborted || (!pending && this.browser?.writes.size)))await this.closeBrowser();
     if(!pending || runSignal.aborted)return this.show(client,bubble.message_id,answer);
     pending.web=Boolean(web);
@@ -511,7 +516,7 @@ export class AdminAi {
     if(this.local.authGet(activeApprovalKey(settings.botId))===pending.id)this.local.authSet(activeApprovalKey(settings.botId),null);
     const stockText=this.approvalStockText?.id===pending.id ? this.approvalStockText.value : undefined;
     this.approvalStockText=null;
-    if(match[1]==='no'){if(pending.web)await this.closeBrowser();await this.show(client,message.message_id,'**Tindakan dibatalkan.**');return;}
+    if(match[1]==='no'){if(pending.web){await this.browserPreview?.finish('Dibatalkan');await this.closeBrowser();}await this.show(client,message.message_id,'**Tindakan dibatalkan.**');return;}
     if(pending.attachment?.photo && ['siapkan_broadcast','siapkan_promosi'].includes(pending.name)){
       await this.show(client,message.message_id,'**Konfirmasi foto lama tidak berlaku.** Siapkan ulang dengan melampirkan atau membalas foto yang ingin dipakai.');
       return;
@@ -537,7 +542,9 @@ export class AdminAi {
         }
       } else {
         attempted.add(actionKey(pending.name,pending.args));
-        result=await def.execute(pending.args,this.actionContext(client,{...pending.details,signal,key:'ai:'+pending.id}));
+        const execute=()=>def.execute(pending.args,this.actionContext(client,{...pending.details,signal,key:'ai:'+pending.id}));
+        result=await (pending.web && pending.name==='browser' && this.browserPreview
+          ? this.browserPreview.during(execute,label) : execute());
       }
     } catch(error) {
       result={status:error.uncertain?'belum_terkonfirmasi':'gagal',message:errorText(error)};
@@ -555,7 +562,10 @@ export class AdminAi {
       result?.status?'Status: '+result.status:'Pengaturan atau data sudah diperbarui.');
     if(!pending.web)this.local.authSet('admin-ai:last-result:'+settings.botId,{tool:pending.name,result});
     await this.show(client,message.message_id,prefix+'\n\n'+lines).catch(error=>this.report({status:error.status || 0}));
-    if(signal.aborted || !pending.resume)return;
+    if(signal.aborted || !pending.resume){
+      if(pending.web)await this.browserPreview?.finish(signal.aborted?'Dihentikan':'Tampilan terakhir');
+      return;
+    }
     const {state,results,callId,attachment}=pending.resume;
     const continued=results.map(item=>item.callId===callId ? {callId,ok:true,value:result ?? null} : item);
     return this.run(client,settings,'admin-ai:state:'+settings.botId+(pending.web?':web':''),'',attachment,signal,{state,results:continued,attempted:[...attempted]});
