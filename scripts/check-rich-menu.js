@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import {richMenu,richDescription} from '../src/rich-menu.js';
 const result=richMenu('Menu',[
-  {number:1,option:{label:'CHATGPT PLUS\nSharing · *15K*\nPrivate · *50K*'}},
-  {number:2,option:{label:'30 DAY\n16K · Ready'}},
+  {number:1,option:{label:'CHATGPT PLUS\nSharing · *Rp15.000*\nPrivate · *Rp50.000*'}},
+  {number:2,option:{label:'30 DAY\nRp16.000 · Ready'}},
 ],null,'Halaman 1 / 2');
-assert.match(result,/<td>Sharing<\/td><td><b>15K<\/b><\/td>/);
-assert.match(result,/<td>16K · Ready<\/td>/);
+assert.match(result,/<td>Sharing<\/td><td><b>Rp15\.000<\/b><\/td>/);
+assert.match(result,/<td>Rp16\.000 · Ready<\/td>/);
 assert.match(result,/Halaman 1 \/ 2/);
-assert.match(richDescription('Harga: 16K\nStok: 71\n\n*Deskripsi*\nAkun <script>'),/<table bordered striped>/);
+assert.match(richDescription('Harga: Rp16.000\nStok: 71\n\n*Deskripsi*\nAkun <script>'),/<table bordered striped>/);
 assert(!richDescription('Akun <script>').includes('<script>'));
 console.log('Rich menu price columns, detail tables, pagination and escaping passed.');
 
@@ -27,7 +27,7 @@ console.log('Catalog stock indicators and full rupiah prices passed.');
 
 const adminHome=richMenu('Admin',[{number:1,option:{label:'Pesanan'}},{number:2,option:{label:'Katalog'}}]);
 assert(!adminHome.includes('<th>Harga</th>'));
-const categories=richMenu('AKUN AI',[{number:1,option:{type:'category',label:'CHATGPT PLUS\nPrivate · 50K',catalogRows:[{name:'Private',price:'Rp50.000',stock:'✅'}]}}]);
+const categories=richMenu('AKUN AI',[{number:1,option:{type:'category',label:'CHATGPT PLUS\nPrivate · Rp50.000',catalogRows:[{name:'Private',price:'Rp50.000',stock:'✅'}]}}]);
 assert.match(categories,/<td align="center">1<\/td><td>CHATGPT PLUS<\/td>/);
 assert(!categories.includes('Private'));
 assert(!categories.includes('<th>Harga</th>'));

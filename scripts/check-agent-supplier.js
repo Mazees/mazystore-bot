@@ -80,7 +80,7 @@ const link={action:'link',variantId:'v1',supplierId:current.id,sku:'item-1',mark
 await assert.rejects(tool.execute(link,{}),/Konfirmasi/);
 const approval=await tool.confirm(link);
 assert.match(approval.text,/CAPCUT PRO › 1 MONTH.*Pemasok CapCut/);
-assert.match(approval.text,/6K.*10K/);
+assert.match(approval.text,/Rp6\.000.*Rp10\.000/);
 await tool.execute(link,approval);
 assert.deepEqual(writes.at(-1),['link','v1',4,current.id,'item-1',10000,7]);
 for(const arg of [{action:'unlink',variantId:'v1'},{action:'markup',variantId:'v1',markup:0}]){
@@ -100,7 +100,7 @@ assert.equal(local.authGet(supplierProposalKey('tg:1')).supplierId,current.id);
 assert.equal(local.authGet(supplierProposalKey('tg:1')).revision,7);
 assert.equal(local.authGet(supplierProposalKey('tg:1')).profile.apiKey,'');
 const {variantDetails,money}=await import('../src/admin/render.js');
-assert.deepEqual([0,1,500,16000,29930,1250000].map(money),['0K','0,001K','0,5K','16K','29,93K','1250K']);
+assert.deepEqual([0,1,500,16000,29930,1250000].map(money),['Rp0','Rp1','Rp500','Rp16.000','Rp29.930','Rp1.250.000']);
 const {telegramMarkdown,telegramPlain}=await import('../src/ai-markdown.js');
 assert.match(telegramPlain(telegramMarkdown(variantDetails({name:'1 MONTH',supplier_id:current.id},16000,71,current.name))[0]),/Supplier: Pemasok CapCut/);
 console.log('Agent supplier lookup, approved catalog link, unlink, markup, rename, deletion and update draft passed.');
@@ -124,7 +124,7 @@ assert.equal((await pricingTools.get('lihat_katalog').execute({query:'capcut'}))
 const updated=await pricingTools.get('kelola_varian').execute(renameVariant,{});
 assert.equal(updated.name,'30 DAY');
 assert.equal(updated.price,16000);
-assert.equal(updated.harga_tampil,'16K');
+assert.equal(updated.harga_tampil,'Rp16.000');
 assert.equal(liveVariant.price,30000);
 quote=undefined;
 assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{})).price,null);

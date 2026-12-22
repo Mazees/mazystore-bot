@@ -37,13 +37,13 @@ export function richMenu(question,shown,footer,pageText) {
       continue;
     }
     if(!details.length){
-      const price=title.match(/^(.*?)\s*·\s*([*~]*[\d.,]+K[*~]*)(.*)$/);
+      const price=title.match(/^(.*?)\s*·\s*([*~]*Rp[\d.,]+[*~]*)(.*)$/);
       rows.push([String(number),price?price[1]:title,price?price[2]+price[3]:'']);
       continue;
     }
     for(const [index,detail] of details.entries()){
-      const bare=detail.match(/^([*~]*[\d.,]+K[*~]*)(.*)$/);
-      const price=detail.match(/^(.*?)\s*[·|]\s*([*~]*[\d.,]+K[*~]*)(.*)$/);
+      const bare=detail.match(/^([*~]*Rp[\d.,]+[*~]*)(.*)$/);
+      const price=detail.match(/^(.*?)\s*[·|]\s*([*~]*Rp[\d.,]+[*~]*)(.*)$/);
       rows.push([index===0?String(number)+' · '+title:'',price?price[1]:bare?'':detail,price?price[2]+price[3]:bare?bare[1]+bare[2]:'']);
     }
   }

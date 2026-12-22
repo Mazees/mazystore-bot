@@ -1,7 +1,7 @@
 import { availability } from '../inventory.js';
 import { literal } from '../telegram.js';
-const thousands = new Intl.NumberFormat('id-ID',{useGrouping:false,maximumFractionDigits:3});
-export const money = rupiah => thousands.format(Number(rupiah)/1000)+'K';
+const rupiahFormat = new Intl.NumberFormat('id-ID',{maximumFractionDigits:2});
+export const money = rupiah => 'Rp'+rupiahFormat.format(Number(rupiah));
 export const statusLabels = {
   awaiting_payment: 'Menunggu bayar', awaiting_proof: 'Menunggu bukti', review: 'Verifikasi pembayaran',
   processing: 'Sedang diproses', refund_pending: 'Menunggu refund', completed: 'Selesai', cancelled: 'Dibatalkan', refunded: 'Refund selesai',
