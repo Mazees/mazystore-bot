@@ -2,7 +2,7 @@ import { addSupplierTools } from './admin/agent-supplier-tools.js';
 import { addWebTools } from './admin/agent-web-tools.js';
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
-import { supplierPrices, listedPrice } from './catalog-prices.js';
+import { hasSupplierMarkup, supplierPrices, listedPrice } from './catalog-prices.js';
 import { aiReadToolLabels } from './ai-markdown.js';
 import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } from './admin/actions.js';
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
@@ -28,6 +28,8 @@ const orderView = ({id,product,variant,quantity,total,status,version,proof_relay
     ...(giveaway_id ? {jenis:'giveaway'} : {}),
     dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
+
+const variantPriceView=(variant,quotes)=>({...variant,price:listedPrice(variant,quotes)});
 
 export function adminAiTools({admin, config, transport, client, runtime, assistant}) {
   const {api,local,testimonials,promotions,socialLinks} = admin;
@@ -99,7 +101,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       const page=rows.slice(offset,offset+30);
       const prices=await supplierPrices(api,page);
       return {categories:c.categories.filter(x=>x.name.toLowerCase().includes(needle)||rows.some(v=>v.category_id===x.id)).slice(0,40),
-        total:rows.length,variants:page.map(v=>({...v,price:listedPrice(v,prices)}))};
+        total:rows.length,variants:page.map(v=>variantPriceView(v,prices))};
     });
   add('kelola_katalog','Sedang memperbarui katalog…','Tambah, ubah nama, atur foto (image), hapus foto (delete_image), atau hapus kategori. Isi photoRef untuk image atau saat menambah katalog dengan foto.',{action:choices('add','rename','delete','image','delete_image'),categoryId:number,name:{...string,maxLength:80},photoRef},['action'],
     async (a,ctx)=>{
@@ -128,13 +130,17 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       return {text:'Hapus katalog '+current.name+' beserta variannya?',expectedVersion:current.version};
     });
   add('kelola_varian',a=>({price:'Sedang memperbarui harga…',ready:a.ready?'Sedang menandai varian Ready…':'Sedang menandai varian Kosong…'})[a.action] || 'Sedang memperbarui varian…',
-    'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah.',
+    'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah. Untuk varian supplier harga hasil perubahan adalah harga jual terkini; null berarti tidak tersedia. Baca lihat_katalog lagi jika ingin menampilkan harga varian lain.',
     {action:choices('add','price','name','terms','ready','delivery','delete'),variantId:id,categoryId:number,name:{...string,maxLength:120},terms:string,price:number,ready:{type:'boolean'},deliveryMode:choices('auto','manual')},['action'],
     async(a,ctx)=>{
       if(a.action==='add')return api.variant({mode:'add',id:'v-'+ctx.key.replace(/\W/g,'').slice(-24),categoryId:a.categoryId,name:requireValue(a.name,'Isi nama varian.'),price:requireValue(a.price,'Isi harga varian.'),terms:requireValue(a.terms,'Isi deskripsi varian.')});
       const v=await variant(a.variantId);
       if(ctx.expectedVersion!==undefined)version(v.version,ctx.expectedVersion);
-      return api.variant({id:v.id,mode:a.action,expectedVersion:v.version,price:a.price,value:a[a.action],ready:a.ready,deliveryMode:a.deliveryMode});
+      const result=await api.variant({id:v.id,mode:a.action,expectedVersion:v.version,price:a.price,value:a[a.action],ready:a.ready,deliveryMode:a.deliveryMode});
+      if(!hasSupplierMarkup(result))return result;
+      // Keep the mutation successful even if its follow-up quote is unavailable.
+      const prices=await api.suppliers.previews([result]).catch(()=>new Map());
+      return variantPriceView(result,prices);
     },async a=>{
       if(!['delete','delivery'].includes(a.action))return;
       const v=await variant(a.variantId);

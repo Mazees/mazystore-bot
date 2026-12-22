@@ -102,3 +102,31 @@ const {variantDetails}=await import('../src/admin/render.js');
 const {telegramMarkdown,telegramPlain}=await import('../src/ai-markdown.js');
 assert.match(telegramPlain(telegramMarkdown(variantDetails({name:'1 MONTH',supplier_id:current.id},16000,71,current.name))[0]),/Supplier: Pemasok CapCut/);
 console.log('Agent supplier lookup, approved catalog link, unlink, markup, rename, deletion and update draft passed.');
+
+const liveVariant={id:'v1',category_id:1,name:'1 MONTH',delivery_mode:'manual',version:7,
+  supplier_id:current.id,supplier_markup:10000,price:30000};
+let quote;
+let mutationResult=liveVariant;
+const pricingTools=adminAiTools({admin:{api:{
+  catalog:async()=>({variants:[liveVariant],categories:[{id:1,name:'CAPCUT PRO'}]}),
+  variant:async({value})=>({...mutationResult,name:value,version:8}),
+  suppliers:{previews:async rows=>{
+    assert.equal(rows[0].id,liveVariant.id);
+    if(quote instanceof Error)throw quote;
+    return quote===undefined?new Map():new Map([[liveVariant.id,{total:quote}]]);
+  }},
+}}}).definitions;
+const renameVariant={action:'name',variantId:'v1',name:'30 DAY'};
+quote=16000;
+assert.equal((await pricingTools.get('lihat_katalog').execute({query:'capcut'})).variants[0].price,16000);
+const updated=await pricingTools.get('kelola_varian').execute(renameVariant,{});
+assert.equal(updated.name,'30 DAY');
+assert.equal(updated.price,16000);
+assert.equal(liveVariant.price,30000);
+quote=undefined;
+assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{})).price,null);
+quote=new Error('supplier offline');
+assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{})).price,null);
+mutationResult={...liveVariant,supplier_id:null,supplier_markup:null};
+assert.equal((await pricingTools.get('kelola_varian').execute(renameVariant,{})).price,30000);
+console.log('Variant mutation returns live supplier price or unavailable, and preserves local pricing.');
