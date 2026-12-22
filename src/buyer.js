@@ -129,7 +129,7 @@ export class BuyerNavigation {
       const categoryIds=new Set(items.filter(item=>item.type==='category').map(item=>item.id));
       const previews=await supplierPrices(api,variants.filter(v=>categoryIds.has(v.category_id)));
       const entries=items.map(cat=>{
-        if(cat.type==='catalogGroup')return {type:cat.type,id:cat.id,label:cat.name+' · Grup'};
+        if(cat.type==='catalogGroup')return {type:cat.type,id:cat.id,label:cat.name};
         const rows = variants.filter(v => v.category_id === cat.id && !v.archived);
         const prices = rows.map(v => markUnavailable(listedStock(v,previews),`${v.name} · *${catalogPriceText(listedPrice(v,previews))}*`)).join('\n');
         const inStock=rows.some(v=>listedStock(v,previews)>0);
@@ -137,7 +137,7 @@ export class BuyerNavigation {
       });
       if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
       return options(group?.name || 'MAZY STORE | KATALOG',
-        [items.length?'Pilih grup atau produk yang ingin kamu buka.':'Belum ada produk.'],
+        [items.length?'Pilih dari katalog.':'Belum ada produk.'],
         {stage:group?'catalogGroup':'menu',groupId},entries);
     };
     const variants = async (categoryId) => {
