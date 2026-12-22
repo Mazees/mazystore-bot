@@ -50,8 +50,8 @@ const draftKey=owner=>'supplier:draft:'+owner;
 export class SupplierWorkflow {
   constructor(local) { this.local=local; }
 
-  begin(owner,profile={},id=randomUUID(),revision,ai=false) {
-    const draft={id,revision,profile,ai,tested:false};
+  begin(owner,profile={},id=randomUUID(),revision,ai=false,supplierId=id) {
+    const draft={id,revision,profile,ai,supplierId,tested:false};
     this.local.authSet(draftKey(owner),draft);
     return draft;
   }
@@ -72,6 +72,7 @@ export class SupplierWorkflow {
     const profile=block==='connection'
       ? {...draft.profile,...Object.fromEntries(connectionFields.filter(key=>Object.hasOwn(value,key)).map(key=>[key,value[key]]))}
       : {...draft.profile,[block]:value};
+    if(draft.ai && profile.baseUrl!==draft.profile.baseUrl)profile.apiKey='';
     if (JSON.stringify(profile).length>10000) throw supplierFault('SUPPLIER_CONFIG','Konfigurasi maksimal 10.000 karakter.');
     this.local.authSet(draftKey(owner),{...draft,profile,tested:false});
   }
@@ -90,6 +91,7 @@ export class SupplierWorkflow {
     if (block==='connection') {
       if (input==='-') {
         const draft=this.get(owner,id);
+        if(draft.ai && field==='baseUrl')next.apiKey='';
         this.local.authSet(draftKey(owner),{...draft,profile:next,tested:false});
         return;
       }

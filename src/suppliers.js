@@ -35,6 +35,13 @@ export class Suppliers {
     }
   }
 
+  async remove(id,revision) {
+    const result=await this.sql(`DELETE FROM supplier_profiles WHERE id=? AND revision=?
+      AND NOT EXISTS (SELECT 1 FROM variants WHERE supplier_id=?)
+      AND NOT EXISTS (SELECT 1 FROM orders WHERE supplier_id=?)`,id,revision,id,id).run();
+    if(!result.meta.changes)throw supplierFault('SUPPLIER_CONFIG','Supplier tidak dapat dihapus karena masih terhubung ke varian, memiliki riwayat pesanan, atau sudah berubah.');
+  }
+
   async viewBalance(id) {
     const row=await this.get(id);
     const balance=await this.readBalance(this.decode(row));
@@ -185,18 +192,25 @@ export class Suppliers {
     }
   }
 
-  async link(variantId,version,supplierId,sku,markup) {
+  async link(variantId,version,supplierId,sku,markup,expectedSupplierRevision) {
+    let supplierRevision=null;
     if (supplierId) {
       if (typeof sku!=='string' || !sku || sku.length>200 || !Number.isSafeInteger(markup) || markup<0 || markup>9999999999) {
         throw supplierFault('SUPPLIER_CONFIG','Isi SKU dan untung per unit dalam rupiah.');
       }
       const profile=await this.get(supplierId);
-      if (!profile || !(await this.catalog(this.decode(profile))).some(item=>item.sku===sku)) {
+      if(profile && expectedSupplierRevision!==undefined && profile.revision!==expectedSupplierRevision){
+        throw supplierFault('SUPPLIER_CONFIG','Profil supplier berubah. Periksa katalog supplier terbaru.');
+      }
+      supplierRevision=profile?.revision ?? null;
+      if (!profile || (await this.catalog(this.decode(profile))).filter(item=>item.sku===sku).length!==1) {
         throw supplierFault('SUPPLIER_CONFIG','SKU tidak ditemukan di katalog supplier.');
       }
     }
     const result=await this.sql(`UPDATE variants SET supplier_id=?,supplier_sku=?,supplier_markup=?,supplier_max_cost=NULL,ready=?,version=version+1
-      WHERE id=? AND version=? AND archived=0 AND delivery_mode='manual'`,supplierId,sku,markup,supplierId ? 1 : 0,variantId,version).run();
+      WHERE id=? AND version=? AND archived=0 AND delivery_mode='manual'
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM supplier_profiles WHERE id=? AND revision=?))
+    `,supplierId,sku,markup,supplierId ? 1 : 0,variantId,version,supplierId,supplierId,supplierRevision).run();
     if (!result.meta.changes) throw supplierFault('SUPPLIER_CONFIG','Varian berubah atau masih memakai stok otomatis lokal.');
   }
 

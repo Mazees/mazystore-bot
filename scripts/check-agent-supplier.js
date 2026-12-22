@@ -53,3 +53,52 @@ const refs=await searchReferences({article:results.results[0].title},signal,asyn
 ]}]}}));
 assert.deepEqual(refs.urls,['https://www.example.org/','https://example.com/source']);
 console.log('Supplier draft validation, test invalidation, attachments, combined tools, and review link passed.');
+
+const writes=[];
+const current={id:'supplier-1',name:'Pemasok CapCut',revision:7};
+const suppliers={
+  list:async()=>[current],
+  get:async id=>id===current.id?current:null,
+  decode:()=>({...profile,apiKey:'private-dummy-key'}),
+  catalogOptions:async()=>[{sku:'item-1',name:'CapCut · 30 Hari',cost:6000}],
+  link:async(...args)=>writes.push(['link',...args]),
+  setMarkup:async(...args)=>writes.push(['markup',...args]),
+  save:async(...args)=>writes.push(['save',...args]),
+  remove:async(...args)=>writes.push(['remove',...args]),
+};
+const api={suppliers,catalog:async()=>({
+  variants:[{id:'v1',category_id:1,name:'1 MONTH',delivery_mode:'manual',version:4,supplier_id:current.id}],
+  categories:[{id:1,name:'CAPCUT PRO'}],
+})};
+const defs=adminAiTools({admin:{local,api},config:{adminId:'1'},client:{call:async(...args)=>sent.push(args)},
+  transport:{client:{me:{username:'example_bot'}}},assistant:{}}).definitions;
+assert(!JSON.stringify(await defs.get('list_suppliers').execute({supplierId:current.id})).includes('private-dummy-key'));
+assert.equal((await defs.get('find_supplier_items').execute({supplierId:current.id,query:'capcut'})).items[0].cost,6000);
+const tool=defs.get('manage_variant_supplier');
+const link={action:'link',variantId:'v1',supplierId:current.id,sku:'item-1',markup:10000};
+await assert.rejects(tool.execute(link,{}),/Konfirmasi/);
+const approval=await tool.confirm(link);
+assert.match(approval.text,/CAPCUT PRO › 1 MONTH.*Pemasok CapCut/);
+assert.match(approval.text,/Rp6[.\s]000.*Rp10[.\s]000/);
+await tool.execute(link,approval);
+assert.deepEqual(writes.at(-1),['link','v1',4,current.id,'item-1',10000,7]);
+for(const arg of [{action:'unlink',variantId:'v1'},{action:'markup',variantId:'v1',markup:0}]){
+  await tool.execute(arg,await tool.confirm(arg));
+}
+assert.deepEqual(writes.at(-2),['link','v1',4,null,null,null]);
+assert.deepEqual(writes.at(-1),['markup','v1',4,0]);
+const manage=defs.get('manage_supplier');
+const rename={action:'rename',supplierId:current.id,name:'Nama baru'};
+await manage.execute(rename,await manage.confirm(rename));
+assert.equal(JSON.parse(writes.at(-1)[2]).name,'Nama baru');
+const remove={action:'delete',supplierId:current.id};
+await manage.execute(remove,await manage.confirm(remove));
+assert.deepEqual(writes.at(-1),['remove',current.id,7]);
+await defs.get('draft_supplier').execute({profile,sources,supplierId:current.id});
+assert.equal(local.authGet(supplierProposalKey('1')).supplierId,current.id);
+assert.equal(local.authGet(supplierProposalKey('1')).revision,7);
+assert.equal(local.authGet(supplierProposalKey('1')).profile.apiKey,'');
+const {variantDetails}=await import('../src/admin/render.js');
+const {telegramMarkdown,telegramPlain}=await import('../src/ai-markdown.js');
+assert.match(telegramPlain(telegramMarkdown(variantDetails({name:'1 MONTH',supplier_id:current.id},16000,71,current.name))[0]),/Supplier: Pemasok CapCut/);
+console.log('Agent supplier lookup, approved catalog link, unlink, markup, rename, deletion and update draft passed.');

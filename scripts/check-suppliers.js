@@ -84,10 +84,15 @@ const supplier=new Suppliers(db,key,async(_profile,step,params)=>{
   return {status:'done',items:'hasil dari rekonsiliasi'};
 });
 await supplier.save('s1',JSON.stringify(profile));
+await supplier.save('unused-fixture',JSON.stringify({...profile,name:'Unused supplier'}));
+await assert.rejects(supplier.remove('unused-fixture',1),/sudah berubah/);
+await supplier.remove('unused-fixture',0);
+assert.equal(await supplier.get('unused-fixture'),null);
 assert.equal((await supplier.get('s1')).payload.includes('fixture'),false);
 const firstVariant='gpt-plus-private', secondVariant='gpt-plus-sharing';
 await supplier.link(firstVariant,0,'s1','sku-1',5000);
 await supplier.link(secondVariant,0,'s1','sku-2',5000);
+await assert.rejects(supplier.remove('s1',0),/terhubung ke varian/);
 const {variants}=await call('/catalog');
 const v1=variants.find(v=>v.id===firstVariant);
 const v2=variants.find(v=>v.id===secondVariant);

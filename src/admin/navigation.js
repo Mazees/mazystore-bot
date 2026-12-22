@@ -535,8 +535,10 @@ export class AdminNavigation {
         s.categoryId = variant.category_id;
         s.version = variant.version;
         path += ` › ${categories.find(c => c.id === variant.category_id).name} › Detail`;
-        const previews=await supplierPrices(this.api,[variant]);
-        body = `${variantDetails(variant,listedPrice(variant,previews),hasSupplierMarkup(variant)?listedStock(variant,previews):null)}\n\n${choices([
+        const [previews,supplier]=await Promise.all([
+          supplierPrices(this.api,[variant]),variant.supplier_id && this.api.suppliers?.get(variant.supplier_id).catch(()=>null),
+        ]);
+        body = `${variantDetails(variant,listedPrice(variant,previews),hasSupplierMarkup(variant)?listedStock(variant,previews):null,supplier?.name)}\n\n${choices([
           ...(!hasSupplierMarkup(variant)?[{ type: 'edit', id: 'price', label: 'Ubah harga' }]:[]), { type: 'edit', id: 'name', label: 'Ubah nama' }, { type: 'edit', id: 'terms', label: 'Ubah deskripsi' },
           ...(variant.delivery_mode === 'auto' ? [
             {type:'addStock',label:'Tambah stok satuan'},
@@ -580,7 +582,7 @@ export class AdminNavigation {
       const proposal=this.local.authGet(supplierProposalKey(ctx.owner.buyer));
       if(proposal?.id!==s.supplierId)return this.show(ctx,s.back,'Draf sudah berubah atau sudah diaktifkan.');
       const {profile,notes,sources}=proposal;
-      body=[literal(profile.name),'Valid · Belum diuji',literal(profile.baseUrl),'',
+      body=[literal(profile.name),proposal.supplierId?'Draf perubahan · Belum diuji':'Valid · Belum diuji',literal(profile.baseUrl),'',
         ...['balance','catalog','purchase','status'].map(block=>supplierBlocks[block].label+' · '+literal(profile[block].method+' '+profile[block].path.split('?')[0])),
         ...notes.map(note=>literal(note)),'','Sumber dokumentasi',...sources.map(source=>literal(source))].join('\n');
       choices([{type:'supplierAiOpen',label:'Buka draf untuk diedit'},{type:'supplierAiJson',label:'Lihat JSON draf',buttonOnly:true}]);
@@ -764,7 +766,13 @@ export class AdminNavigation {
         return;
       }
       try { this.supplierWorkflow.get(ctx.owner.buyer,proposal.id); }
-      catch { this.supplierWorkflow.begin(ctx.owner.buyer,proposal.profile,proposal.id,undefined,true); }
+      catch {
+        const current=proposal.supplierId ? await this.api.suppliers.get(proposal.supplierId) : null;
+        if(proposal.supplierId && current?.revision!==proposal.revision)return this.show(ctx,s.back,'Profil supplier sudah berubah. Minta Mazy Agent membuat draf baru.');
+        const previous=current && this.api.suppliers.decode(current);
+        const apiKey=previous?.baseUrl===proposal.profile.baseUrl ? previous.apiKey : '';
+        this.supplierWorkflow.begin(ctx.owner.buyer,{...proposal.profile,apiKey},proposal.id,proposal.revision,true,proposal.supplierId);
+      }
       return this.show(ctx,child(s,{screen:'supplierWorkflow',supplierId:proposal.id}));
     }
     if(option.type==='supplierAiKey')return this.show(ctx,child(s,{screen:'supplierBlockInput',supplierId:s.supplierId,supplierBlock:'connection',supplierField:'apiKey'}));
@@ -815,14 +823,14 @@ export class AdminNavigation {
     }
     if (option.type==='supplierSave') {
       try {
-        const {revision,ai,tested}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
+        const {revision,ai,tested,supplierId=s.supplierId}=this.supplierWorkflow.get(ctx.owner.buyer,s.supplierId);
         const proposalKey=supplierProposalKey(ctx.owner.buyer);
         if(ai && (!tested || this.local.authGet(proposalKey)?.id!==s.supplierId))return this.show(ctx,location(s),'Uji draf terbaru sebelum mengaktifkan.');
         const profile=this.supplierWorkflow.configured(ctx.owner.buyer,s.supplierId);
-        await this.api.suppliers.save(s.supplierId,JSON.stringify(profile),revision);
+        await this.api.suppliers.save(supplierId,JSON.stringify(profile),revision);
         this.supplierWorkflow.clear(ctx.owner.buyer,s.supplierId);
         if(ai)this.local.authSet(proposalKey,null);
-        return this.show(ctx,{screen:'supplierDetail',supplierId:s.supplierId,back:{screen:'suppliers',back:{screen:'settings'}}},'Profil supplier aktif.');
+        return this.show(ctx,{screen:'supplierDetail',supplierId,back:{screen:'suppliers',back:{screen:'settings'}}},'Profil supplier aktif.');
       } catch(error) {
         return this.show(ctx,location(s),error.code==='SUPPLIER_CONFIG'?error.message:'Profil belum berhasil disimpan.');
       }

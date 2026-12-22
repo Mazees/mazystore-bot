@@ -1,3 +1,4 @@
+import { addSupplierTools } from './admin/agent-supplier-tools.js';
 import { addWebTools } from './admin/agent-web-tools.js';
 import { createHash } from 'node:crypto';
 import { createTool } from 'react-agent-js';
@@ -261,6 +262,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       requireValue(local.uncertainById(a.jobId),'Pengiriman tidak lagi berada di daftar.');
       return 'Antrekan ulang '+a.jobId+'? Pesan sebelumnya mungkin sudah sampai.';
     });
+  addSupplierTools(add,{api});
   addWebTools(add,{admin,config,transport,client,assistant});
   return {
     definitions:defs,
