@@ -28,7 +28,7 @@ const orderView = ({id,product,variant,quantity,total,status,version,proof_relay
     dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
 
-export function adminAiTools({admin, config, transport, client, runtime, assistant, web=false}) {
+export function adminAiTools({admin, config, transport, client, runtime, assistant}) {
   const {api,local,testimonials,promotions,socialLinks} = admin;
   const defs = new Map();
   const add = (name, label, description, properties, required, execute, confirm, flags) =>
@@ -261,10 +261,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       requireValue(local.uncertainById(a.jobId),'Pengiriman tidak lagi berada di daftar.');
       return 'Antrekan ulang '+a.jobId+'? Pesan sebelumnya mungkin sudah sampai.';
     });
-  if(web){
-    defs.clear();
-    addWebTools(add,{admin,config,transport,client,assistant});
-  }
+  addWebTools(add,{admin,config,transport,client,assistant});
   return {
     definitions:defs,
     tools: run => [...defs].map(([name,def])=>{

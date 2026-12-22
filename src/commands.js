@@ -52,7 +52,6 @@ export const aiCommands = [
   {command:'reset',description:'Kosongkan konteks percakapan AI'},
   {command:'batal',description:'Hentikan proses AI yang berjalan'},
   {command:'stokdata',description:'Siapkan teks barang untuk tambah atau edit stok'},
-  {command:'web',description:'Buka alat browser dan pembaca dokumentasi'},
 ];
 
 export async function registerAiCommands(client,adminId,language) {

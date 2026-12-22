@@ -34,9 +34,22 @@ const fakePdf=await readAgentFile({download:async()=>Buffer.from('%PDF-fixture')
 assert.equal(fakePdf.type,'input_file');
 const sent=[];
 const web=adminAiTools({admin:{local},config:{adminId:'1'},client:{call:async(...args)=>sent.push(args)},
-  transport:{client:{me:{username:'example_bot'}}},assistant:{},web:true});
-assert.deepEqual([...web.definitions.keys()],['browser','read_file','draft_supplier']);
+  transport:{client:{me:{username:'example_bot'}}},assistant:{}});
+for(const name of ['ringkasan_toko','search_web','browser','read_file','draft_supplier'])assert(web.definitions.has(name));
 assert.equal((await web.definitions.get('draft_supplier').execute({profile,sources})).status,'valid_belum_diuji');
 const proposal=local.authGet(supplierProposalKey('1'));
 assert.match(sent[0][1].reply_markup.inline_keyboard[0][0].url,new RegExp(proposal.id+'$'));
-console.log('Supplier draft validation, test invalidation, attachments, isolated tools, and review link passed.');
+const {searchWeb,searchReferences}=await import('../src/admin/web-search.js');
+const signal=AbortSignal.timeout(1000);
+const response=(data)=>new Response(JSON.stringify(data));
+const results=await searchWeb({query:'UPN Jawa Timur'},signal,async url=>{
+  assert.equal(url.hostname,'id.wikipedia.org');
+  assert.equal(url.searchParams.get('q'),'UPN Jawa Timur');
+  return response({pages:[{title:'UPN Jawa Timur',key:'UPN_Jawa_Timur',excerpt:'<mark>UPN</mark> Jawa Timur'}]});
+});
+assert.equal(results.results[0].summary,'UPN Jawa Timur');
+const refs=await searchReferences({article:results.results[0].title},signal,async()=>response({query:{pages:[{extlinks:[
+  {url:'https://example.com/source'},{url:'http://www.example.org/'},{url:'file:///private'},{url:'https://www.example.org/'},
+]}]}}));
+assert.deepEqual(refs.urls,['https://www.example.org/','https://example.com/source']);
+console.log('Supplier draft validation, test invalidation, attachments, combined tools, and review link passed.');
