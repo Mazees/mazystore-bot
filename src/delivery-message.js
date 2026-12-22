@@ -36,13 +36,13 @@ export function deliveryMessage(payload) {
   const htmlChunks=telegramMarkdown(data.header,{template:true});
   for(const segment of data.segments){
     if(segment.item!==undefined){
-      // Keep long cookies and Unicode intact; each Telegram chunk remains a code block.
+      // Keep long cookies and Unicode intact; each Telegram chunk remains a monospace span.
       let chunk='';
       for(const character of segment.item){
-        if(chunk.length+character.length>3500){htmlChunks.push('<pre>'+html(chunk)+'</pre>');chunk='';}
+        if(chunk.length+character.length>3500){htmlChunks.push('<code>'+html(chunk)+'</code>');chunk='';}
         chunk+=character;
       }
-      if(chunk)htmlChunks.push('<pre>'+html(chunk)+'</pre>');
+      if(chunk)htmlChunks.push('<code>'+html(chunk)+'</code>');
     }else htmlChunks.push(...telegramMarkdown(segment.text,{template:true,empty:''}));
   }
   // Combine short sections, retaining balanced HTML and a safe Telegram length.
