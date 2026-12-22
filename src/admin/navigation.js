@@ -762,7 +762,7 @@ export class AdminNavigation {
     const banner = !s.screen.startsWith('promotion') && s.screen !== 'giveawayDetail';
     const card = ctx.message.menuCard;
     await this.menus.create(ctx.message.jid,{
-      edit:(banner ? card?.assetKey==='menu-banner' : card?.kind==='text') ? card : undefined,
+      edit:card?.kind==='rich' || (banner ? card?.assetKey==='menu-banner' : card?.kind==='text') ? card : undefined,
       banner,
       page:ctx.message.navigationPage,buyer:ctx.owner.buyer,route:'admin',
       urlLabel:s.screen==='aiSettings'?'Buka Bot AI':undefined,

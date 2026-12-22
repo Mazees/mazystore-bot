@@ -30,13 +30,14 @@ function adminDateRange(params) {
 async function customer(db, buyer) {
   if (!isBuyer(buyer)) fail(400, 'Identitas buyer tidak valid.');
   const conversation = `C${(await hash(buyer)).slice(0, 16).toUpperCase()}`;
-  const [,customers,orders] = await db.batch([
+  const [,customers,orders,purchases] = await db.batch([
     sql(db, 'INSERT OR IGNORE INTO customers(buyer,conversation_id) VALUES (?,?)', buyer, conversation),
     sql(db, 'SELECT * FROM customers WHERE buyer=?', buyer),
     sql(db, "SELECT * FROM orders WHERE buyer=? AND status NOT IN ('completed','cancelled','refunded')", buyer),
+    sql(db,"SELECT COUNT(*) AS count,COALESCE(SUM(total),0) AS total FROM orders WHERE buyer=? AND status='completed' AND total>0 AND giveaway_id IS NULL",buyer),
   ]);
   const row=customers.results[0];
-  return { ...row, session: JSON.parse(row.session), order:orders.results[0] || null };
+  return { ...row, purchases:purchases.results[0], session: JSON.parse(row.session), order:orders.results[0] || null };
 }
 
 async function bodyOf(request, limit = 16000) {

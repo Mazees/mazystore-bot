@@ -1,3 +1,4 @@
+import { richMenu } from './rich-menu.js';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { telegramActionLink } from './telegram.js';
@@ -15,8 +16,9 @@ export class InteractiveMenu {
     const question=link?menu.question.replace(link,'').trim():menu.question;
     const token=randomBytes(16).toString('hex');
     const items=menu.options.map((option,index)=>({option,index}));
-    const content=items.filter(({option})=>!option.buttonOnly && !navigation(option));
-    const actions=items.filter(({option})=>option.buttonOnly);
+    const groupButton=option=>menu.route==='buyer' && option.type==='catalogGroup';
+    const content=items.filter(({option})=>!option.buttonOnly && !groupButton(option) && !navigation(option));
+    const actions=items.filter(({option})=>option.buttonOnly || groupButton(option));
     const nav=items.filter(({option})=>!option.buttonOnly && navigation(option));
     const pages=Math.max(1,Math.ceil(content.length/pageSize));
     const page=Math.max(0,Math.min(menu.page || 0,pages-1));
@@ -40,6 +42,7 @@ export class InteractiveMenu {
     const listing=descriptions.filter(Boolean).join(shown.some(({option})=>option.label.includes('\n'))?'\n\n':'\n');
     const section=named || menu.route==='buyer' ? listing : listing ? '*PILIHAN MENU*\n────────────────────\n'+listing : '';
     const body=menu.layout==='quantity'?question.trim():[question.trim(),section,pages>1?'Halaman '+(page+1)+' / '+pages:''].filter(Boolean).join('\n\n');
+    const richHtml=richMenu(question,menu.layout==='quantity'?[]:shown,menu.footer,pages>1?'Halaman '+(page+1)+' / '+pages:'');
     const text=[body,menu.footer].filter(Boolean).join('\n\n')+(named?'':'\n\n━━━━━━━━━━━━━━━━━━━━');
     const keyboard=[];
     const itemButton = (option,index,text) => ({
@@ -75,7 +78,7 @@ export class InteractiveMenu {
     const assetKey=image && menu.route==='buyer' && menu.view?.stage==='variant' ? 'catalog-image:'+menu.view.categoryId : image || menu.banner === false ? undefined : 'menu-banner';
     const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null,assetKey};
     this.local.authSet('menu:'+token,record);
-    const sent=await this.transport.send(jid,{text,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
+    const sent=await this.transport.send(jid,{text,richHtml,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
     this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId});
     this.local.authSet('menu-message:'+jid+':'+sent.id,{kind:'menu',menu_token:menu.token || token});
     return {...sent,menuToken:token};

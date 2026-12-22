@@ -137,7 +137,8 @@ export class BuyerNavigation {
       });
       if(group)entries.push({type:'home',label:'Kembali ke katalog utama'});
       return options(group?.name || 'MAZY STORE | KATALOG',
-        [items.length?'Pilih menu dibawah ini:':'Belum ada produk.'],
+        [...(!group?['Selamat datang di Mazy Store!','Total pembelian kamu: '+money(c.purchases?.total ?? 0)+'\nPesanan selesai: '+(c.purchases?.count ?? 0)]:[]),
+          items.length?'Pilih menu dibawah ini:':'Belum ada produk.'],
         {stage:group?'catalogGroup':'menu',groupId},entries);
     };
     const variants = async (categoryId) => {

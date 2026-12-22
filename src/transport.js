@@ -33,6 +33,27 @@ export class Transport {
     const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
     if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
     if(content.markup?.keyboard && this.support?.chatSession(jid))content={...content,markup:chatSessionKeyboard};
+    if(content.richHtml){
+      const image=content.image;
+      const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;
+      const rich_message={html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml,...(media?{media}:{})};
+      const payload={chat_id,rich_message,reply_markup:content.markup};
+      const edit=content.edit;
+      let sent;
+      if(edit?.kind==='rich'){
+        try {
+          sent=await this.client.call('editMessageText',{...payload,message_id:Number(edit.id),banner:Buffer.isBuffer(image)?image:undefined});
+        } catch(error){
+          if(error.notModified)return {id:String(edit.id),kind:'rich'};
+          if(!error.editUnavailable)throw error;
+        }
+      }
+      if(!sent)sent=await this.client.call('sendRichMessage',{...payload,banner:Buffer.isBuffer(image)?image:undefined});
+      if(edit && String(edit.id)!==String(sent.message_id)){
+        await this.client.call('editMessageReplyMarkup',{chat_id,message_id:Number(edit.id),reply_markup:{inline_keyboard:[]}}).catch(()=>{});
+      }
+      return {id:String(sent.message_id),kind:'rich',message:sent};
+    }
     let text=content.text || content.caption || '';
     const link=!content.standardMarkdown && !content.html && !content.plain && !content.markup && telegramActionLink(text);
     if(link){content={...content,markup:{inline_keyboard:[[{text:/CLAIM/.test(text)?'CLAIM':'Buka chat',url:link,style:'primary'}]]}};text=text.replace(link,'').trim();}
