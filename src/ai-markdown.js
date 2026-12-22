@@ -70,7 +70,7 @@ export function telegramPlain(value) {
   return value.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) =>
     ({amp:'&',lt:'<',gt:'>',quot:'"', '#39':"'"})[entity]);
 }
-export function telegramMarkdown(value, {template=false,empty='Tidak ada jawaban.',limit=3900} = {}) {
+export function telegramMarkdown(value, {template=false,empty='Tidak ada jawaban.'} = {}) {
   const source = String(value || '').trim();
   if(!source)return [html(empty)];
   const parser = template ? templateMarkdown : markdown;
@@ -82,12 +82,12 @@ export function telegramMarkdown(value, {template=false,empty='Tidak ada jawaban
     const rendered = parser.parser([token]);
     const plain = telegramPlain(rendered);
     // Keep each message balanced, even when a single Markdown block exceeds Telegram's limit.
-    if (plain.length > limit) {
+    if (plain.length > 3900) {
       flush();
       for (const chunk of plain.match(/[\s\S]{1,700}/gu) || []) messages.push(html(chunk));
       continue;
     }
-    if (currentLength + plain.length > limit) flush();
+    if (currentLength + plain.length > 3900) flush();
     current += rendered;
     currentLength += plain.length;
   }
