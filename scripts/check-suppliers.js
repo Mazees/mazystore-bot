@@ -94,6 +94,7 @@ const v2=variants.find(v=>v.id===secondVariant);
 const quote1=await supplier.quote(v1,2);
 const quote2=await supplier.quote(v2,2);
 assert.equal(quote1.cost,50500);
+assert.deepEqual((await supplier.catalogOptions('s1'))[0],{sku:'sku-1',name:'Varian pemasok',cost:25500});
 const data=(variant,buyer,requestKey,supplierQuote)=>({
   key:requestKey,buyer,variantId:variant.id,quantity:2,qrisVersion:'test',
   expectedPrice:variant.price,expectedTotal:supplierQuote?.total,expectedTerms:variant.terms,expectedDeliveryMode:'manual',supplierQuote,

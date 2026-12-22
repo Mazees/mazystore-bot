@@ -155,6 +155,17 @@ export class Suppliers {
     }
   }
 
+  async catalogOptions(id) {
+    const profile=this.decode(await this.get(id));
+    return (await this.catalog(profile)).map((item,index)=>{
+      const name=item.name===item.sku ? 'Varian supplier '+(index+1) : item.name;
+      let cost=null;
+      try { cost=this.pricing(profile,[item],item.sku,1,0).cost; }
+      catch { /* Keep the item visible if a supplier omits its price. */ }
+      return {sku:item.sku,name,cost};
+    });
+  }
+
   async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap,supplier_markup:markup},quantity,maxTotal=markup==null ? cap*quantity : Infinity) {
     const entry=await this.get(id);
     if (!entry) throw unavailable();

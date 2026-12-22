@@ -95,7 +95,7 @@ export class AdminNavigation {
           const [sku,profit,...extra]=state.screen==='supplierMarkupInput' ? [null,text] :
             state.supplierSku ? [state.supplierSku,text] : text.split(/\n/).map(line=>line.trim());
           if ((state.screen==='supplierLinkInput' && !sku) || !/^\d+$/.test(profit || '') || extra.length) {
-            return this.show(ctx,state,state.supplierSku || state.screen==='supplierMarkupInput' ? 'Kirim untung dalam angka rupiah.' : 'Kirim SKU di baris pertama dan untung di baris kedua.');
+            return this.show(ctx,state,state.supplierSku || state.screen==='supplierMarkupInput' ? 'Kirim untung dalam angka rupiah.' : 'Kirim kode varian di baris pertama dan untung di baris kedua.');
           }
           try {
             if (state.screen==='supplierMarkupInput') await this.api.suppliers.setMarkup(state.variantId,state.version,Number(profit));
@@ -621,19 +621,31 @@ export class AdminNavigation {
       body='Kirim JSON profil supplier langsung di chat ini. Pilih Contoh JSON lengkap untuk menyalin formatnya, lalu sesuaikan endpoint, nama field, dan API key.';
       choices([{type:'supplierExample',label:'Contoh JSON lengkap',buttonOnly:true},{type:'supplierGuide',label:'Panduan setup',buttonOnly:true}]);
     } else if (s.screen === 'supplierItems') {
-      path += ' › Katalog › Pilih SKU';
-      const row=await this.api.suppliers.get(s.supplierId);
-      body='Pilih varian supplier atau masukkan SKU.';
+      path += ' › Katalog › Pilih Barang Supplier';
+      body='Pilih barang supplier. Harga yang tampil adalah modal untuk 1 unit, termasuk biaya supplier jika ada.';
       try {
-        const items=await this.api.suppliers.catalog(this.api.suppliers.decode(row));
-        choices(items.slice(0,80).map(item=>({type:'supplierItem',id:item.sku,label:item.name+' · '+item.sku})));
-        if (items.length>80) body='Menampilkan 80 varian pertama. Gunakan Masukkan SKU untuk varian lain.';
-      } catch { body='Katalog belum bisa diambil. Coba lagi atau masukkan SKU.'; }
-      choices([{type:'supplierItem',label:'Masukkan SKU',buttonOnly:true}]);
+        const items=await this.api.suppliers.catalogOptions(s.supplierId);
+        choices(items.slice(0,80).map(item=>{
+          const price=item.cost==null?'Harga belum tersedia':money(item.cost);
+          const name=Array.from(item.name);
+          const buttonName=name.length>24 ? name.slice(0,23).join('')+'…' : item.name;
+          return {type:'supplierItem',id:item.sku,label:item.name+'\nModal 1 unit: '+price,buttonText:buttonName+' · '+price};
+        }));
+        if (items.length>80) body+=' Menampilkan 80 varian pertama. Gunakan Masukkan kode varian untuk barang lain.';
+        if (!items.length) body='Katalog supplier kosong.';
+      } catch { body='Katalog supplier belum bisa diambil. Coba kembali nanti atau masukkan kode varian.'; }
+      choices([{type:'supplierItem',label:'Masukkan kode varian',buttonOnly:true}]);
     } else if (s.screen === 'supplierLinkInput') {
-      path += ' › Katalog › Hubungkan SKU';
-      body=s.supplierSku ? 'SKU '+s.supplierSku+'\n\nKirim untung per unit dalam rupiah. Contoh 5000. Harga jual dihitung dari modal supplier dan biaya, ditambah untung ini.' :
-        'Kirim SKU di baris pertama dan untung per unit dalam rupiah di baris kedua.\n\nContoh\nGEMINI-30D\n5000';
+      path += ' › Katalog › Hubungkan Barang Supplier';
+      if (s.supplierSku) {
+        let item;
+        try { item=(await this.api.suppliers.catalogOptions(s.supplierId)).find(item=>item.sku===s.supplierSku); }
+        catch { /* A transient catalog error must not expose the raw SKU. */ }
+        body=(item?.name || 'Barang supplier dipilih')+'\nModal 1 unit: '+(item?.cost==null?'Belum tersedia':money(item.cost))+
+          '\n\nKirim untung per unit dalam rupiah. Contoh 5000.';
+      } else {
+        body='Kirim kode varian supplier di baris pertama dan untung per unit dalam rupiah di baris kedua.';
+      }
     } else if (s.screen === 'supplierMarkupInput') {
       path += ' › Katalog › Ubah Keuntungan';
       body='Kirim untung per unit dalam rupiah. Contoh 5000. Harga jual akan mengikuti modal supplier dan biaya, ditambah untung ini.';
