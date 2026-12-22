@@ -69,7 +69,7 @@ export class AgentBrowser {
       signal.throwIfAborted();
       const port=await browserPort();
       const args=['serve','--host','127.0.0.1','--port',String(port),'--cdp-max-connections','1',
-        '--block-private-networks','--block-urls','http://*','--http-timeout','8000','--http-max-response-size','4194304',
+        '--block-private-networks','--block-urls','http://*','--load-resources','stylesheet','--http-timeout','8000','--http-max-response-size','4194304',
         '--v8-max-heap-mb','128','--watchdog-ms','5000','--log-level','error'];
       if(this.proxy)args.push('--http-proxy',this.proxy);
       const child=this.child=spawn(this.binary,args,{
