@@ -3,7 +3,6 @@ import { supplierPrices, listedPrice, listedStock } from './catalog-prices.js';
 import { money } from './admin/render.js';
 import { Testimonials } from './testimonials.js';
 
-const clean = value => String(value).replace(/[*~]/g, '').trim();
 export class Promotions {
   constructor(api, local, transport) { Object.assign(this,{api,local,transport}); }
   get(id, owner) {
@@ -25,16 +24,11 @@ export class Promotions {
     const username = this.transport.client?.me?.username;
     if (!username) throw new Error('Username bot belum tersedia. Coba lagi setelah bot terhubung.');
     const markup={inline_keyboard:[[{text:'ORDER SEKARANG',url:'https://t.me/' + username + '?start=katalog_' + category.id,style:'success'}]]};
-    const header='*READY ALL VARIANT ' + clean(category.name).toUpperCase() + ' TERMURAH*\n────────────────────';
-    const footer='────────────────────\n' + (draft.description ? clean(draft.description) + '\n\n' : '') + 'Order melalui @' + username;
-    const rows=variants.map(v=>'*' + clean(v.name) + '*\n' + money(v.price));
-    let caption='';
-    for (let count=rows.length;count>=0;count--) {
-      const remaining=rows.length-count;
-      const candidate=[header,...rows.slice(0,count),remaining ? 'Lihat ' + remaining + ' varian lainnya di bot.' : '',footer].filter(Boolean).join('\n\n');
-      if(candidate.length<=1024){caption=candidate;break;}
-    }
-    if(!caption)throw new Error('Deskripsi terlalu panjang untuk caption. Pendekkan deskripsi tambahan.');
+    const escape=value=>String(value).replace(/[\\`*_[\]<>|]/g,character=>'\\'+character).replace(/\r?\n/g,' ');
+    const header='## '+escape(category.name)+'\n\nPilihan varian yang tersedia:';
+    const table=['| Varian | Harga |','|---|---:|',...variants.map(v=>'| '+escape(v.name)+' | '+money(v.price)+' |')].join('\n');
+    const footer=(draft.description ? draft.description.trim()+'\n\n' : '')+'Order melalui @'+username;
+    const caption=[header,table,footer].join('\n\n');
     const snapshot=createHash('sha256').update(JSON.stringify({name:category.name,variants,username})).digest('hex');
     return {caption,markup,snapshot};
   }
@@ -44,7 +38,7 @@ export class Promotions {
     if(!draft.image)throw new Error('Kirim gambar terlebih dahulu.');
     const content=await this.content(draft);
     const ready=this.save({...draft,...content,previewKey:randomUUID(),step:'preview'});
-    await this.transport.send(owner,{image:ready.image,caption:ready.caption,markup:ready.markup});
+    await this.transport.send(owner,{image:ready.image,richMarkdown:ready.caption,markup:ready.markup});
     return ready;
   }
   async send(id, owner, destination, recipients, previewKey) {

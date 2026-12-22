@@ -229,7 +229,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       }
     });
   add('status_broadcast','Sedang mengecek antrean broadcast…','Lihat jumlah pelanggan dan antrean.',{},[],async()=>({customers:(await admin.recipients()).length,...local.broadcastSummary()}));
-  add('siapkan_broadcast',ctx=>ctx.confirmed?'Sedang mengantrekan broadcast…':'Sedang menyiapkan pratinjau broadcast…','Siapkan broadcast teks atau foto. Isi photoRef hanya jika admin ingin menyertakan foto.',
+  add('siapkan_broadcast',ctx=>ctx.confirmed?'Sedang mengantrekan broadcast…':'Sedang menyiapkan pratinjau broadcast…','Siapkan broadcast teks atau foto dengan Rich Markdown/HTML Telegram: judul, penekanan, daftar, tautan, kutipan, kode, detail lipat atau tabel valid sesuai isi. Isi photoRef hanya jika admin ingin menyertakan foto.',
     {text:{type:'string',maxLength:2000},photoRef},[],async(a,ctx)=>{
       const selected=a.photoRef ? requireValue(ctx.broadcastPhoto,'Foto draft tidak tersedia. Siapkan ulang broadcast.') : null;
       const image=selected ? await client.download(selected,config.maxImageBytes) : null;
@@ -243,7 +243,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       const media=broadcastPhoto ? (a.photoRef==='attachment'?'\nFoto dari lampiran pesan permintaan.':'\nFoto dari pesan yang dibalas.') : '\nIsi broadcast berupa teks.';
       return {text:'Kirim broadcast ke '+recipients.length+' pelanggan?'+media+'\n\n'+(a.text || ''),recipients,broadcastPhoto};
     });
-  add('siapkan_promosi',ctx=>ctx.confirmed?'Sedang mengantrekan promosi katalog…':'Sedang menyiapkan pratinjau promosi…','Siapkan promosi katalog dengan foto dari photoRef. Pilih saluran, pelanggan, atau keduanya.',
+  add('siapkan_promosi',ctx=>ctx.confirmed?'Sedang mengantrekan promosi katalog…':'Sedang menyiapkan pratinjau promosi…','Siapkan promosi katalog dengan foto dari photoRef. Deskripsi mendukung seluruh Rich Markdown/HTML Telegram; tulis ringkas dan rapi, cantumkan syarat penting tanpa modal atau keuntungan internal. Pilih saluran, pelanggan, atau keduanya.',
     {categoryId:number,description:{type:'string',maxLength:500},destination:choices('channel','buyers','both'),photoRef},['categoryId','destination','photoRef'],
     async (a,ctx)=>{
       const settings=testimonials.settings();

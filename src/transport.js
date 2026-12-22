@@ -30,10 +30,10 @@ export class Transport {
         reply_parameters:{message_id:sent.message_id}});
       return {id:String(sent.message_id),kind:'document',fileId:sent.document?.file_id,message:sent};
     }
-    if(content.richHtml){
+    if(content.richHtml || content.richMarkdown!==undefined){
       const image=content.image;
       const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;
-      const rich_message={html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml,...(media?{media}:{})};
+      const rich_message={...(content.richMarkdown!==undefined?{markdown:(image?'<img src="tg://photo?id=banner"/>\n\n':'')+content.richMarkdown}:{html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml}),...(media?{media}:{})};
       const payload={chat_id,rich_message,reply_markup:content.markup};
       const edit=content.edit;
       let sent;
@@ -256,7 +256,7 @@ export class Transport {
           } else content = job.payload.kind === 'qris'
             ? { image: await renderQris(generateDynamicQris(this.config.qris, job.payload.total, this.config.merchant)), caption: job.payload.caption }
             : { ...(job.payload.kind === 'delivery' ? deliveryMessage(job.payload.text) : {text:job.payload.text,html:job.payload.html}),markup:job.payload.markup };
-          if(job.status==='broadcast' && !job.id.startsWith('broadcast:promotion:'))content.standardMarkdown=true;
+          if(job.status==='broadcast')content.richMarkdown=content.text || content.caption || '';
         } catch { this.store.setStatus(job.id, 'uncertain'); continue; }
         this.store.setStatus(job.id, 'sending');
         try {
