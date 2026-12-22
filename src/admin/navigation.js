@@ -384,13 +384,13 @@ export class AdminNavigation {
       } else {
         const variant=variants.find(row=>row.id===s.variantId);
         if (!variant) return this.show(ctx,s.back || {screen:'giveawayCategories'},'Varian sudah dihapus.');
-        body=variant.name+'\n1 unit · Rp0 · 24 jam\n\nKetik ID Telegram untuk mengunci link ke penerima. Untuk link terbuka, pilih Siapa saja dengan link.';
+        body=variant.name+'\n1 unit · '+money(0)+' · 24 jam\n\nKetik ID Telegram untuk mengunci link ke penerima. Untuk link terbuka, pilih Siapa saja dengan link.';
         choices([{type:'createOpenGiveaway',variantId:s.variantId,label:'Siapa saja dengan link'}]);
       }
     } else if (s.screen === 'giveawayDetail' || s.screen === 'giveawayRevoke') {
       path += ' › Giveaway';
       const gift=await this.api.giveaway(s.giveawayId);
-      body=`${gift.product}\n${gift.variant}\n1 unit · Rp0\nStatus: ${giveawayStates[gift.state]}\nPenerima: ${gift.recipient ? phone(gift.recipient) : 'Siapa saja dengan link'}\nBerlaku sampai: ${date(gift.expires_at)} WIB`;
+      body=`${gift.product}\n${gift.variant}\n1 unit · ${money(0)}\nStatus: ${giveawayStates[gift.state]}\nPenerima: ${gift.recipient ? phone(gift.recipient) : 'Siapa saja dengan link'}\nBerlaku sampai: ${date(gift.expires_at)} WIB`;
       const username=this.transport.client?.me?.username;
       if (gift.state==='available' && s.screen==='giveawayDetail') {
         if (username) body+='\n\nSalin link untuk penerima\nhttps://t.me/'+username+'?start=giveaway_'+gift.id;

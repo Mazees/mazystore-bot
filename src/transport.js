@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { needsProof, proofKeyboard, proofCaption } from './proof.js';
 import { createHash } from 'node:crypto';
 import { InteractiveMenu } from './menu.js';
-import { orderStatus } from './admin/render.js';
+import { money, orderStatus } from './admin/render.js';
 import { orderMenuActions } from './admin/actions.js';
 import { generateDynamicQris, renderQris } from './qris.js';
 import { telegramId, telegramActionLink, mainKeyboard } from './telegram.js';
@@ -173,7 +173,7 @@ export class Transport {
     }
     const version = createHash('sha256').update(this.config.qris).digest('hex');
     if (order.qris_version !== version) throw new Error('QRIS order berbeda dari konfigurasi sekarang. Hubungi admin.');
-    const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: Rp${order.total.toLocaleString('id-ID')}`, paymentDeadlineText(order), 'Setelah membayar, kirim foto bukti pembayaran.']);
+    const caption = menu?.question || renderMessage('MAZY STORE · PEMBAYARAN', [`ID: ${order.id}\nMerchant: ${this.config.merchant}\nTotal: ${money(order.total)}`, paymentDeadlineText(order), 'Setelah membayar, kirim foto bukti pembayaran.']);
     this.store.enqueue(id, jid, {kind:'qris',orderId:order.id,deadline,total:order.total,caption,menu:menu ? {...menu,banner:false} : null,context:null});
   }
   rememberPaymentCard(key,id){

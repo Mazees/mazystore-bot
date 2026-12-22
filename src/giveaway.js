@@ -1,4 +1,4 @@
-import { date, orderStatus } from './admin/render.js';
+import { date, money, orderStatus } from './admin/render.js';
 import { renderMessage } from './ui.js';
 
 const menuOption = {label:'Katalog utama',command:'/menu'};
@@ -15,14 +15,14 @@ export class GiveawayNavigation {
         const {order}=result;
         if (order.delivery_mode==='manual' && order.status==='processing') {
           await this.transport.text(this.config.adminId,renderMessage('ADMIN · GIVEAWAY',[
-            `ID: ${order.id}\nPenerima: ${buyer.slice(3)}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: Rp0`,
+            `ID: ${order.id}\nPenerima: ${buyer.slice(3)}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: ${money(0)}`,
             this.transport.support ? 'Hadiah sudah diklaim. Penerima bisa membuka tiket lewat tombol Klaim Pesanan.' : 'Hadiah sudah diklaim. Hubungi penerima untuk mengirim barang, lalu tandai pesanan selesai.',
           ]),'giveaway:'+order.id+':manual',{buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction',audience:'admin'});
         }
         return this.orderCard(message,order);
       }
       const question=renderMessage('MAZY STORE · GIVEAWAY',[
-        `Produk: ${result.product}\nVarian: ${result.variant}\nJumlah: 1\nTotal: Rp0\nBerlaku sampai: ${date(result.expiresAt)} WIB`,
+        `Produk: ${result.product}\nVarian: ${result.variant}\nJumlah: 1\nTotal: ${money(0)}\nBerlaku sampai: ${date(result.expiresAt)} WIB`,
         result.deliveryMode==='auto'?'Barang dikirim otomatis ke chat ini setelah klaim berhasil.':'Admin akan menyiapkan barang setelah klaim berhasil.',
       ]);
       return this.menus.create(jid,{buyer,route:'giveaway',question,banner:false,options:[
@@ -40,7 +40,7 @@ export class GiveawayNavigation {
       'Menunggu pengiriman admin. Kamu bisa menghubungi admin dari menu.' : 'Bot sedang menyiapkan pengiriman barang ke chat ini.' : '';
     return this.menus.create(message.jid,{buyer:message.buyer,route:'giveaway',banner:false,edit:message.menuCard,orderId:order.id,
       question:renderMessage('MAZY STORE · GIVEAWAY',[
-        `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: Rp0\nStatus: ${orderStatus(order)}`,instruction,
+        `ID Pesanan: ${order.id}\nProduk: ${order.product}\nVarian: ${order.variant}\nJumlah: 1\nTotal: ${money(0)}\nStatus: ${orderStatus(order)}`,instruction,
       ]),options:[...(this.transport.support?.orderOptions(order) || []),{type:'history',label:'Riwayat Giveaway',buttonText:'Riwayat Giveaway'},menuOption,helpOption],
     });
   }

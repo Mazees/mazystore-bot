@@ -1,3 +1,4 @@
+import { money } from './admin/render.js';
 import { expiryReason, scheduledExpiryReason, expiryNoticeFresh, paymentDue } from './payment-deadline.js';
 import { renderMessage } from './ui.js';
 
@@ -95,7 +96,7 @@ export class PaymentExpiry {
       ORDER BY a.created_at,a.action_key LIMIT 30`).all();
     for(const order of results){
       const key='late-payment-notice:'+order.id;
-      const details='ID Pesanan: '+order.id+'\nTotal: Rp'+order.total.toLocaleString('id-ID');
+      const details='ID Pesanan: '+order.id+'\nTotal: '+money(order.total);
       const context={buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'};
       await this.transport.text(order.buyer,renderMessage('MAZY STORE · PEMBAYARAN TERDETEKSI',[
         details,'Dana terdeteksi setelah pesanan ditutup. Hubungi admin lewat /chat untuk penanganan dana pesanan ini.',

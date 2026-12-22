@@ -1,3 +1,4 @@
+import { money } from './admin/render.js';
 import { createTool } from 'react-agent-js';
 import { aiReadToolLabels } from './ai-markdown.js';
 import { hasSupplierMarkup, supplierPrices, listedPrice, listedStock } from './catalog-prices.js';
@@ -35,7 +36,7 @@ export function groupAiTools({api, socialLinks, testimonials, progress}) {
   return [
     add('lihat_katalog','Baca harga dan deskripsi lengkap varian dari katalog saat ini, termasuk garansi dan risiko. Cari dengan nama produk atau nama varian.',
       {query:productQuery},[],async ({query = ''}) => (await products(query)).map(({category,variant,price,stock}) => ({
-        kategori:category,nama:variant.name,harga:price,tersedia:stock>0,
+        kategori:category,nama:variant.name,harga:price,harga_tampil:price===null?'Harga belum tersedia':money(price),tersedia:stock>0,
         ketentuan:variant.terms || '',
       }))),
     add('cek_stok','Cek ketersediaan stok publik dari nama produk atau varian.',

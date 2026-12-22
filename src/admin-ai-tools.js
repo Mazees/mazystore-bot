@@ -8,7 +8,7 @@ import { orderActions, executeOrderAction, notifyOrderAction, requiresReason } f
 import { parseStock, encryptStock, decryptStock } from './inventory.js';
 import { buyerContact } from './contact.js';
 import { readStockFile } from './media.js';
-import { date } from './admin/render.js';
+import { date, money } from './admin/render.js';
 
 const string = {type:'string',minLength:1,maxLength:2000};
 const id = {type:'string',minLength:1,maxLength:120};
@@ -29,7 +29,10 @@ const orderView = ({id,product,variant,quantity,total,status,version,proof_relay
     dibuat_wib:date(created_at),diperbarui_wib:date(updated_at)});
 const stockView = ({id,state,version,variant_id}) => ({id,state,version,variant_id});
 
-const variantPriceView=(variant,quotes)=>({...variant,price:listedPrice(variant,quotes)});
+const variantPriceView=(variant,quotes)=>{
+  const price=listedPrice(variant,quotes);
+  return {...variant,price,harga_tampil:price===null?'Harga belum tersedia':money(price)};
+};
 
 export function adminAiTools({admin, config, transport, client, runtime, assistant}) {
   const {api,local,testimonials,promotions,socialLinks} = admin;
@@ -88,7 +91,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
     },async args=>{
       const o=await checkedOrder(args);
       const settings=testimonials.settings();
-      const text=orderLabels[args.action]+' '+o.id+'\n'+o.product+' · '+o.variant+'\nTotal Rp'+o.total.toLocaleString('id-ID')+
+      const text=orderLabels[args.action]+' '+o.id+'\n'+o.product+' · '+o.variant+'\nTotal '+money(o.total)+
         (args.reason ? '\nAlasan: '+args.reason : '')+
         (args.action==='approve' ? '\nPastikan uang sudah masuk.'+(o.delivery_mode==='auto'?' Barang akan dikirim otomatis.':'') : '')+
         (args.action==='complete' && settings.enabled ? '\nAutotesti akan mencoba posting ke Channel Utama.' : '');
