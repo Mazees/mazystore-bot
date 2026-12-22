@@ -26,7 +26,7 @@ export class Promotions {
     const markup={inline_keyboard:[[{text:'ORDER SEKARANG',url:'https://t.me/' + username + '?start=katalog_' + category.id,style:'success'}]]};
     const escape=value=>String(value).replace(/[\\`*_[\]<>|]/g,character=>'\\'+character).replace(/\r?\n/g,' ');
     const header='## '+escape(category.name)+'\n\nPilihan varian yang tersedia:';
-    const table=['| Varian | Harga |','|---|---:|',...variants.map(v=>'| '+escape(v.name)+' | '+money(v.price)+' |')].join('\n');
+    const table=['| Varian | Harga |','|:---:|:---:|',...variants.map(v=>'| '+escape(v.name)+' | '+money(v.price)+' |')].join('\n');
     const footer=(draft.description ? draft.description.trim()+'\n\n' : '')+'Order melalui @'+username;
     const caption=[header,table,footer].join('\n\n');
     const snapshot=createHash('sha256').update(JSON.stringify({name:category.name,variants,username})).digest('hex');

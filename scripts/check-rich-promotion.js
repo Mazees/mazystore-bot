@@ -11,7 +11,7 @@ const promotions=new Promotions(api,local,{client:{me:{username:'example_bot'}},
 const draft=promotions.begin(1,'tg:1');
 promotions.save({...draft,image:'file-id',description:'**Manfaat**\n\n- Akses premium\n\n<details><summary>Syarat</summary>Baca sebelum membeli.</details>'});
 const ready=await promotions.preview(draft.id,'tg:1');
-assert(ready.caption.includes('|---|---:|'));
+assert(ready.caption.includes('|:---:|:---:|'));
 assert(ready.caption.includes('Rp16.000'));
 assert(ready.caption.includes('Bulanan \\| Private'));
 assert(previews[0].richMarkdown.includes('**Manfaat**'));
