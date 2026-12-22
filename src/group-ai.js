@@ -1,5 +1,6 @@
+import { showRichAi, richAiInstructions } from './ai-rich.js';
 import { ReActAgent, createResponsesProvider } from 'react-agent-js';
-import { telegramAiProgress, telegramMarkdown, telegramPlain } from './ai-markdown.js';
+import { telegramAiProgress, telegramPlain } from './ai-markdown.js';
 import { groupAiTools } from './group-ai-tools.js';
 
 const budgetKey = 'group-ai:budget';
@@ -122,7 +123,7 @@ export class GroupAi {
       const orderLink = 'https://t.me/'+this.client.me.username+'?start=order';
       const provider = this.provider({baseURL:settings.baseURL,apiKey:settings.apiKey,model:settings.model});
       const agent = new ReActAgent({
-        instructions:instructions+' Jika pengguna ingin membeli atau bertanya cara order, ajak lanjut secara singkat lewat [Order di bot Mazy Store]('+orderLink+').',
+        instructions:instructions+' '+richAiInstructions+' Jika pengguna ingin membeli atau bertanya cara order, ajak lanjut secara singkat lewat [Order di bot Mazy Store]('+orderLink+').',
         tools, maxSteps:tools.length ? 2 : 1,
         provider:step => this.agentResponse(provider,step),
       });
@@ -133,19 +134,11 @@ export class GroupAi {
       this.report({code:'GROUP_AI_RESPONSE',reason:error.code || 'UNKNOWN',status:error.cause?.status || Number(httpStatus || 0)});
     }
     if (this.controller.signal.aborted) return;
-    const [first,...rest] = telegramMarkdown(answer || 'AI belum bisa menyelesaikan permintaan. Coba lagi.');
     const turns = answer ? [...history,{pertanyaan:question,jawaban_bot:limitText(answer,1200)}].slice(-2) : [];
-    let sent = bubble;
-    try { await edit(first); }
-    catch (error) {
-      if (!error.editUnavailable) throw error;
-      sent = await send(first);
-    }
-    if (turns.length) this.remember(message,sent,turns);
-    for (const part of rest) {
-      const extra = await send(part);
-      if (turns.length) this.remember(message,extra,turns);
-    }
+    const sent=await showRichAi(this.client,{chatId:chat_id,messageId:bubble.message_id,
+      source:answer || 'AI belum bisa menyelesaikan permintaan. Coba lagi.',
+      threadId:message.message_thread_id,replyTo:message.message_id});
+    if(turns.length)this.remember(message,sent,turns);
   }
 
   async telegram(method, payload) {
