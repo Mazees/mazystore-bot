@@ -33,24 +33,40 @@ export function deliveryMessage(payload) {
     if(boundary<0)return {text:payload,plain:true};
     data={header:payload.slice(0,boundary),segments:[{item:payload.slice(boundary+2)}]};
   }
-  const htmlChunks=telegramMarkdown(data.header,{template:true});
+  const parts=telegramMarkdown(data.header,{template:true}).map(text=>({html:text,rich:'<p>'+text.replaceAll('\n','<br>')+'</p>'}));
+  const split=(value,limit)=>{
+    const chunks=[];let chunk='';
+    for(const character of value){
+      if(chunk.length+character.length>limit){chunks.push(chunk);chunk='';}
+      chunk+=character;
+    }
+    if(chunk)chunks.push(chunk);
+    return chunks;
+  };
   for(const segment of data.segments){
     if(segment.item!==undefined){
-      // Keep long cookies and Unicode intact; each Telegram chunk remains a monospace span.
-      let chunk='';
-      for(const character of segment.item){
-        if(chunk.length+character.length>3500){htmlChunks.push('<code>'+html(chunk)+'</code>');chunk='';}
-        chunk+=character;
+      const itemChunks=split(segment.item,3500);
+      const total=split(segment.item,1024).length;
+      let number=0;
+      for(const chunk of itemChunks){
+        const code='<code>'+html(chunk)+'</code>';
+        const buttons=split(chunk,1024).map(value=>{
+          number++;
+          const attribute=html(value).replaceAll('"','&quot;').replaceAll('\r','&#13;').replaceAll('\n','&#10;');
+          return '<tg-button type="copy_text" text="'+attribute+'">'+(total===1?'Salin Barang':'Salin Bagian '+number)+'</tg-button>';
+        });
+        parts.push({html:code,rich:'<p>'+code+'</p><tg-button-row>'+buttons.join('')+'</tg-button-row>'});
       }
-      if(chunk)htmlChunks.push('<code>'+html(chunk)+'</code>');
-    }else htmlChunks.push(...telegramMarkdown(segment.text,{template:true,empty:''}));
+    }else for(const text of telegramMarkdown(segment.text,{template:true,empty:''})){
+      parts.push({html:text,rich:'<p>'+text.replaceAll('\n','<br>')+'</p>'});
+    }
   }
-  // Combine short sections, retaining balanced HTML and a safe Telegram length.
-  const combined=[];
+  const htmlChunks=[],richChunks=[];
   let size=0;
-  for(const chunk of htmlChunks.filter(Boolean)){
-    if(combined.length && size+chunk.length+2<=3800){combined[combined.length-1]+='\n\n'+chunk;size+=chunk.length+2;}
-    else{combined.push(chunk);size=chunk.length;}
+  for(const part of parts.filter(part=>part.html)){
+    if(htmlChunks.length && size+part.html.length+2<=3800){
+      htmlChunks[htmlChunks.length-1]+='\n\n'+part.html;richChunks[richChunks.length-1]+=part.rich;size+=part.html.length+2;
+    }else{htmlChunks.push(part.html);richChunks.push(part.rich);size=part.html.length;}
   }
-  return {text:'',htmlChunks:combined,html:true};
+  return {text:'',htmlChunks,richChunks,html:true};
 }

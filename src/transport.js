@@ -21,6 +21,13 @@ export class Transport {
     const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
     if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
     if(content.markup?.keyboard && this.support?.chatSession(jid))content={...content,markup:chatSessionKeyboard};
+    if(content.richChunks?.length){
+      let sent;
+      for(const [index,richHtml] of content.richChunks.entries()){
+        sent=await this.send(jid,{richHtml,markup:index===content.richChunks.length-1?content.markup:undefined});
+      }
+      return sent;
+    }
     if(content.richHtml){
       const image=content.image;
       const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;
