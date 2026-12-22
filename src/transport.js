@@ -21,6 +21,15 @@ export class Transport {
     const chat_id=jid.startsWith('tg:')?telegramId(jid):jid;
     if(!jid.startsWith('tg:') && !/^-[1-9]\d*$/.test(jid) && !/^@[A-Za-z0-9_]+$/.test(jid))throw new Error('Tujuan bukan chat Telegram.');
     if(content.markup?.keyboard && this.support?.chatSession(jid))content={...content,markup:chatSessionKeyboard};
+    if(content.document){
+      const captions=content.captionChunks || [''];
+      const sent=await this.client.call('sendDocument',{chat_id,document:content.document,document_filename:content.filename,
+        caption:captions[0],parse_mode:'HTML',reply_markup:content.markup,disable_content_type_detection:true});
+      // Telegram document captions are limited to 1024 characters. Preserve overflow as replies.
+      for(const caption of captions.slice(1))await this.client.call('sendMessage',{chat_id,text:caption,parse_mode:'HTML',
+        reply_parameters:{message_id:sent.message_id}});
+      return {id:String(sent.message_id),kind:'document',fileId:sent.document?.file_id,message:sent};
+    }
     if(content.richHtml){
       const image=content.image;
       const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;

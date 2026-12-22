@@ -1,6 +1,6 @@
 import { html } from './telegram.js';
-import { telegramMarkdown } from './ai-markdown.js';
-import { renderMessage } from './ui.js';
+import { telegramMarkdown, telegramPlain } from './ai-markdown.js';
+import { renderMessage, splitMessage } from './ui.js';
 
 const format='mazy-delivery-v1';
 export function validateDeliveryTemplate(value) {
@@ -20,7 +20,8 @@ export function deliveryPayload(order,item,{template='',part='',footer=''}={}) {
   const source=template.includes('{item}')?template:'{item}'+(template?'\n\n'+template:footer?'\n\n'+footer:'');
   const segments=source.split(/(\{item\})/).filter(Boolean).map(text=>text==='{item}'?{item:String(item)}:
     {text:text.replace(/\{(produk|varian|id_pesanan)\}/g,(_,key)=>values[key])});
-  return JSON.stringify({format,header,segments});
+  const filename=order.id+(part?'-'+part.match(/\d+/)?.[0]:'')+'.txt';
+  return JSON.stringify({format,header,segments,filename});
 }
 
 export function deliveryMessage(payload) {
@@ -28,44 +29,15 @@ export function deliveryMessage(payload) {
   try {data=JSON.parse(payload);}catch { /* Deliveries prepared before this format. */ }
   if(data?.format!==format){
     const header=renderMessage('MAZY STORE · BARANG');
-    if(!payload.startsWith(header+'\n\n'))return {text:payload,plain:true};
-    const boundary=payload.indexOf('\n\n',header.length+2);
-    if(boundary<0)return {text:payload,plain:true};
-    data={header:payload.slice(0,boundary),segments:[{item:payload.slice(boundary+2)}]};
+    const boundary=payload.startsWith(header+'\n\n')?payload.indexOf('\n\n',header.length+2):-1;
+    data=boundary<0?{header,segments:[{item:payload}]}:{header:payload.slice(0,boundary),segments:[{item:payload.slice(boundary+2)}]};
   }
-  const rich=[];
-  const parts=telegramMarkdown(data.header,{template:true}).map(text=>({html:text,rich:'<p>'+text.replaceAll('\n','<br>')+'</p>'}));
-  const split=(value,limit)=>{
-    const chunks=[];let chunk='';
-    for(const character of value){
-      if(chunk.length+character.length>limit){chunks.push(chunk);chunk='';}
-      chunk+=character;
-    }
-    if(chunk)chunks.push(chunk);
-    return chunks;
-  };
-  rich.push(...parts.map(part=>part.rich));
-  for(const segment of data.segments){
-    if(segment.item!==undefined){
-      const item=segment.item;
-      for(const chunk of split(item,3500))parts.push({html:'<code>'+html(chunk)+'</code>'});
-      if(item.length>256){
-        rich.push('<pre><code class="language-text">'+html(item)+'</code></pre>');
-      }else if(item){
-        const attribute=html(item).replaceAll('"','&quot;').replaceAll('\r','&#13;').replaceAll('\n','&#10;');
-        rich.push('<p><code>'+html(item)+'</code></p><tg-button-row><tg-button type="copy_text" text="'+attribute+'">Salin Barang</tg-button></tg-button-row>');
-      }
-    }else for(const text of telegramMarkdown(segment.text,{template:true,empty:''})){
-      parts.push({html:text});
-      rich.push('<p>'+text.replaceAll('\n','<br>')+'</p>');
-    }
-  }
-  const htmlChunks=[];
-  let size=0;
-  for(const part of parts.filter(part=>part.html)){
-    if(htmlChunks.length && size+part.html.length+2<=3800){
-      htmlChunks[htmlChunks.length-1]+='\n\n'+part.html;size+=part.html.length+2;
-    }else{htmlChunks.push(part.html);size=part.html.length;}
-  }
-  return {text:'',htmlChunks,richHtml:rich.join(''),html:true};
+  const item=data.segments.filter(segment=>segment.item!==undefined).map(segment=>segment.item).join('\n\n');
+  const notes=data.segments.filter(segment=>segment.text!==undefined).map(segment=>segment.text).join('').trim();
+  const caption=[data.header,notes].filter(Boolean).join('\n\n────────────────────\n\n');
+  const captionChunks=telegramMarkdown(caption,{template:true}).flatMap(chunk=>telegramPlain(chunk).length<=1024?[chunk]:
+    splitMessage(telegramPlain(chunk),1000).map(html));
+  const orderId=data.header.match(/ID Pesanan:\s*([^\n]+)/)?.[1] || 'barang';
+  const filename=(data.filename || orderId+(data.header.match(/Barang (\d+)\//)?'-'+data.header.match(/Barang (\d+)\//)[1]:'')+'.txt').replace(/[^a-zA-Z0-9_.-]/g,'_');
+  return {document:Buffer.from(item,'utf8'),filename,captionChunks};
 }

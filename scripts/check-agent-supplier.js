@@ -157,3 +157,18 @@ assert.deepEqual(catalogCalls[1][1],{name:'CAPCUT',key:'agent-catalog',groupId:9
 assert.deepEqual(catalogCalls[2],['catalogAction',6,{mode:'group',groupId:9,expectedVersion:3}]);
 assert.deepEqual(catalogCalls[3],['groupAction',9,{mode:'delete',name:undefined,expectedVersion:2}]);
 console.log('Agent catalog and group tools are available together and honor confirmation.');
+let deliveryMutation;
+const deliveryTools=adminAiTools({admin:{api:{
+  catalog:async()=>({variants:[liveVariant],categories:[]}),
+  variant:async args=>{deliveryMutation=args;return {...liveVariant,delivery_template:args.value};},
+  suppliers:{previews:async()=>new Map()},
+}}}).definitions;
+const setDelivery={action:'delivery_template',variantId:'v1',delivery_template:'Terima kasih membeli {produk}'};
+const confirmation=await deliveryTools.get('kelola_varian').confirm(setDelivery);
+assert(confirmation.text.includes('Pesan Penyerahan'));
+await deliveryTools.get('kelola_varian').execute(setDelivery,confirmation);
+assert.equal(deliveryMutation.value,setDelivery.delivery_template);
+assert.equal(deliveryMutation.mode,'delivery_template');
+await deliveryTools.get('kelola_varian').execute({...setDelivery,delivery_template:''},confirmation);
+assert.equal(deliveryMutation.value,'');
+console.log('AI agent can set and reset supplier delivery captions with confirmation.');

@@ -166,8 +166,8 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       return {text:name?'Ubah nama grup '+group.name+' menjadi '+name+'?':'Hapus grup '+group.name+'? Semua katalog di dalamnya kembali ke halaman utama.',expectedVersion:group.version};
     });
   add('kelola_varian',a=>({price:'Sedang memperbarui harga…',ready:a.ready?'Sedang menandai varian Ready…':'Sedang menandai varian Kosong…'})[a.action] || 'Sedang memperbarui varian…',
-    'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah. Untuk varian supplier harga hasil perubahan adalah harga jual terkini; null berarti tidak tersedia. Baca lihat_katalog lagi jika ingin menampilkan harga varian lain.',
-    {action:choices('add','price','name','terms','ready','delivery','delete'),variantId:id,categoryId:number,name:{...string,maxLength:120},terms:string,price:number,ready:{type:'boolean'},deliveryMode:choices('auto','manual')},['action'],
+    'Kelola varian dengan ID dari katalog. Isi harga, nama, dan deskripsi saat menambah. Untuk varian supplier harga hasil perubahan adalah harga jual terkini; null berarti tidak tersedia. Baca lihat_katalog lagi jika ingin menampilkan harga varian lain. Untuk mengatur Pesan Penyerahan gunakan action delivery_template dan isi delivery_template; hanya untuk varian supplier. String kosong mengembalikan pesan bawaan. Pesan menjadi caption file .txt barang, terpisah dari deskripsi. Placeholder: {produk}, {varian}, {id_pesanan}. {item} opsional dan selalu berada di file .txt, bukan caption. Jangan mengubah deskripsi saat diminta mengubah Pesan Penyerahan.',
+    {action:choices('add','price','name','terms','ready','delivery','delivery_template','delete'),variantId:id,categoryId:number,name:{...string,maxLength:120},terms:string,delivery_template:{...string,maxLength:2000},price:number,ready:{type:'boolean'},deliveryMode:choices('auto','manual')},['action'],
     async(a,ctx)=>{
       if(a.action==='add')return api.variant({mode:'add',id:'v-'+ctx.key.replace(/\W/g,'').slice(-24),categoryId:a.categoryId,name:requireValue(a.name,'Isi nama varian.'),price:requireValue(a.price,'Isi harga varian.'),terms:requireValue(a.terms,'Isi deskripsi varian.')});
       const v=await variant(a.variantId);
@@ -178,6 +178,11 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       const prices=await api.suppliers.previews([result]).catch(()=>new Map());
       return variantPriceView(result,prices);
     },async a=>{
+      if(a.action==='delivery_template'){
+        const v=await variant(a.variantId);
+        if(!v.supplier_id)throw new Error('Pesan Penyerahan hanya untuk varian supplier.');
+        return {text:'Atur Pesan Penyerahan '+v.name+' menjadi:\n'+(a.delivery_template || '(pesan bawaan)'),expectedVersion:v.version};
+      }
       if(!['delete','delivery'].includes(a.action))return;
       const v=await variant(a.variantId);
       return {text:(a.action==='delete'?'Hapus varian ':'Ubah cara penyerahan menjadi '+a.deliveryMode+' untuk ')+v.name+'?',expectedVersion:v.version};
