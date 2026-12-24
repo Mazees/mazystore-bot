@@ -118,7 +118,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
         total:rows.length,variants:page.map(v=>variantPriceView(v,prices))};
     });
 add('atur_ikon_katalog','Sedang mengatur ikon katalog…',
-    'Atur ikon (set) atau kembali ke banner default (reset). Cari categoryId dengan lihat_katalog. Cari nama ikon di https://dashboardicons.com/ melalui browser. Isi icon dengan nama file PNG tanpa ekstensi, contoh openai atau google-gemini. Ikon divalidasi sebelum disimpan. Boleh isi link dashboardicons.com/icons/nama atau dashboardicons.com/icons/external/lobehub/nama. Ikon LobeHub juga menerima lobehub:muse.',
+    'Atur ikon (set) atau kembali ke banner default (reset). Cari categoryId dengan lihat_katalog. Cari nama ikon di https://dashboardicons.com/ melalui browser. Isi icon dengan nama file PNG tanpa ekstensi, contoh openai atau google-gemini. Ikon divalidasi sebelum disimpan. Terima link halaman dashboardicons.com/icons/nama dan semua koleksi eksternal dashboardicons.com/icons/external/provider/nama. Utamakan link lengkap dari situs untuk koleksi eksternal.',
     {action:choices('set','reset'),categoryId:number,icon:{type:'string',minLength:1,maxLength:240}},['action','categoryId'],
     async(a,ctx)=>{
       if(ctx.expectedVersion===undefined)throw new Error('Konfirmasi pengaturan ikon diperlukan.');
