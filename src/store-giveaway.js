@@ -28,6 +28,9 @@ export async function giveawayRoute(db, {id, sub, method, params, input, ensureC
       SELECT ?,?,v.id,c.name,v.name,v.delivery_mode,? FROM variants v JOIN categories c ON c.id=v.category_id
       WHERE v.id=? AND c.deleted=0 AND v.archived=0 AND v.supplier_id IS NULL ON CONFLICT(request_key) DO NOTHING`,token,data.key,data.recipient,data.variantId).run();
     const row=await sql(giftQuery+' WHERE g.request_key=?',data.key).first();
+    if (!row && await sql('SELECT id FROM variants WHERE id=? AND supplier_id IS NOT NULL',data.variantId).first()) {
+      fail(409,'Giveaway hanya mendukung varian manual atau stok lokal.');
+    }
     if (!row || row.variant_id!==data.variantId || row.recipient!==data.recipient) fail(409,'Varian atau permintaan Giveaway berubah. Pilih ulang dari katalog.');
     return row;
   }

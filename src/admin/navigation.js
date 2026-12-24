@@ -373,17 +373,20 @@ export class AdminNavigation {
     } else if (s.screen === 'giveawayCategories' || s.screen === 'giveawayVariants' || s.screen === 'giveawayRecipient') {
       path += ' › Giveaway › Buat Giveaway';
       const {categories,variants}=await this.api.catalog();
+      const eligible=variants.filter(variant=>!variant.supplier_id);
       if (s.screen==='giveawayCategories') {
-        body='Pilih produk untuk Giveaway.';
-        choices(categories.filter(category=>variants.some(variant=>variant.category_id===category.id)).map(category=>
+        body=eligible.length ? 'Pilih produk untuk Giveaway.' : 'Belum ada varian yang bisa dipakai. Giveaway mendukung varian manual atau stok lokal.';
+        choices(categories.filter(category=>eligible.some(variant=>variant.category_id===category.id)).map(category=>
           ({type:'go',screen:'giveawayVariants',categoryId:category.id,label:category.name})));
       } else if (s.screen==='giveawayVariants') {
-        body='Pilih varian untuk Giveaway.';
-        choices(variants.filter(variant=>variant.category_id===s.categoryId).map(variant=>
+        const rows=eligible.filter(variant=>variant.category_id===s.categoryId);
+        body=rows.length ? 'Pilih varian untuk Giveaway.' : 'Katalog ini belum memiliki varian manual atau stok lokal untuk Giveaway.';
+        choices(rows.map(variant=>
           ({type:'go',screen:'giveawayRecipient',categoryId:s.categoryId,variantId:variant.id,label:variant.name+'\n'+availability(variant)})));
       } else {
         const variant=variants.find(row=>row.id===s.variantId);
-        if (!variant) return this.show(ctx,s.back || {screen:'giveawayCategories'},'Varian sudah dihapus.');
+        if (!variant || variant.supplier_id) return this.show(ctx,{screen:'giveawayVariants',categoryId:s.categoryId,back:{screen:'giveawayCategories'}},
+          variant ? 'Giveaway hanya mendukung varian manual atau stok lokal.' : 'Varian sudah dihapus.');
         body=variant.name+'\n1 unit · '+money(0)+' · 24 jam\n\nKetik ID Telegram untuk mengunci link ke penerima. Untuk link terbuka, pilih Siapa saja dengan link.';
         choices([{type:'createOpenGiveaway',variantId:s.variantId,label:'Siapa saja dengan link'}]);
       }
