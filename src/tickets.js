@@ -288,7 +288,7 @@ export class SupportTickets {
     const client=this.transport.client;
     const markup=!incoming && !this.chatSession(topic.buyer) ? reopenMarkup : undefined;
     const copy = async () => {
-      const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined,protect_content:incoming || undefined};
+      const options={chat_id:to,from_chat_id:sourceChat,message_thread_id:incoming?topic.threadId:undefined};
       if(album)return client.call('copyMessages',{...options,message_ids:ids});
       const reply=replyTo && topic.threadId===originalTopic.threadId ? {message_id:replyTo,allow_sending_without_reply:true} : undefined;
       return [await client.call('copyMessage',{...options,message_id:ids[0],reply_parameters:reply,reply_markup:markup})];
