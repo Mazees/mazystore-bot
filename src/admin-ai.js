@@ -274,7 +274,7 @@ export class AdminAi {
   }
   actionContext(client,extra={}) {
     return {...extra,privateText:async value=>{
-      for(const part of String(value).match(/[\s\S]{1,3500}/gu) || [])await this.send(client,part,{parse_mode:undefined,protect_content:true});
+      for(const part of String(value).match(/[\s\S]{1,3500}/gu) || [])await this.send(client,part,{parse_mode:undefined});
     }};
   }
   actions(client) {
