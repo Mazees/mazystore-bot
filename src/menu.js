@@ -83,7 +83,7 @@ export class InteractiveMenu {
     const assetKey=image && menu.route==='buyer' && menu.view?.stage==='variant' ? 'catalog-image:'+menu.view.categoryId : image || menu.banner === false ? undefined : 'menu-banner';
     const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null,assetKey};
     this.local.authSet('menu:'+token,record);
-    const sent=await this.transport.send(jid,{text,richHtml:isCatalogDetail ? undefined : richHtml,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
+    const sent=await this.transport.send(jid,{text,richHtml,separateCatalogImage:isCatalogDetail,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
     this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId,mediaHash:sent.mediaHash,mediaId:sent.mediaId});
     this.local.authSet('menu-message:'+jid+':'+sent.id,{kind:'menu',menu_token:menu.token || token});
     return {...sent,menuToken:token};
