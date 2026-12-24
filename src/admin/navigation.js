@@ -231,7 +231,7 @@ export class AdminNavigation {
           try{await catalogIcon(slug);}catch(error){return this.show(ctx,ctx.state,error.message);}
         }
         this.local.authSet('catalog-icon:'+category.id,slug==='-'?null:slug);
-        return this.show(ctx,{screen:'variants',categoryId:category.id,back:{screen:'categories'}},slug==='-'?'Banner default digunakan.':'Ikon katalog tersimpan.');
+        return this.show(ctx,{...location(ctx.state),screen:'catalogIcon',categoryId:category.id,back:ctx.state.back?.screen==='variants' && ctx.state.back.categoryId===category.id ? ctx.state.back : {screen:'variants',categoryId:category.id,back:{screen:'categories'}}},slug==='-'?'Banner default digunakan.':'Ikon katalog tersimpan.');
       }
       if (ctx.state.screen === 'input') return await this.input(ctx, text, event);
       if (ctx.state.screen === 'add') return await this.addInput(ctx, text);
