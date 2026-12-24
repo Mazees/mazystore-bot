@@ -74,7 +74,8 @@ export class InteractiveMenu {
     if(isCatalogDetail && menu.view.categoryId && username){
       keyboard.push([{text:'Salin Link Katalog',copy_text:{text:'https://t.me/'+username+'?start=katalog_'+menu.view.categoryId}}]);
     }
-    if(isCatalogDetail){
+    const usesCatalogIcon=isCatalogDetail || menu.route==='buyer' && ['quantity','quantity_custom'].includes(menu.view?.stage) || menu.route==='admin' && menu.view?.screen==='variant';
+    if(usesCatalogIcon){
       const slug=this.local.authGet('catalog-icon:'+menu.view.categoryId);
       if(slug){try{image=await catalogIcon(slug);}catch{ /* Use the default banner when the icon service fails. */ }}
     }
