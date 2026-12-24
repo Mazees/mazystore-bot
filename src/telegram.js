@@ -22,7 +22,7 @@ export class Telegram {
     let body;
     if (binary) {
       body=new FormData();
-      for(const [key,value] of Object.entries(data)) if(value!==undefined && value!==null && key!=='document_filename') body.append(key,Buffer.isBuffer(value)?new Blob([value],key==='document'?{type:'text/plain;charset=utf-8'}:{}):typeof value==='object'?JSON.stringify(value):String(value),...(Buffer.isBuffer(value)?[key==='document'?(data.document_filename || 'barang.txt'):'image.png']:[]));
+      for(const [key,value] of Object.entries(data)) if(value!==undefined && value!==null && key!=='document_filename' && key!=='document_mime_type') body.append(key,Buffer.isBuffer(value)?new Blob([value],key==='document'?{type:data.document_mime_type || 'text/plain;charset=utf-8'}:{}):typeof value==='object'?JSON.stringify(value):String(value),...(Buffer.isBuffer(value)?[key==='document'?(data.document_filename || 'barang.txt'):'image.png']:[]));
     } else body=JSON.stringify(data);
     let response, payload;
     try { response=await this.request('https://api.telegram.org/bot'+this.token+'/'+method,{method:'POST',body,headers:binary?undefined:{'Content-Type':'application/json'},signal:AbortSignal.timeout(timeout)});payload=await response.json(); }
