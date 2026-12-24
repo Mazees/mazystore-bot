@@ -34,12 +34,11 @@ export class Transport {
     if(content.richHtml || content.richMarkdown!==undefined){
       let mediaHash,mediaId;
       if(content.separateCatalogImage && content.image){
-        mediaHash=createHash('sha256').update(content.image).digest('hex');
+        mediaHash='photo:'+createHash('sha256').update(content.image).digest('hex');
         mediaId=content.edit?.mediaId;
         if(content.edit?.mediaHash!==mediaHash || !mediaId){
-          const mediaMessage=await this.client.call('sendDocument',{
-            chat_id,document:content.image,document_filename:'katalog.png',document_mime_type:'image/png',
-            disable_content_type_detection:true,
+          const mediaMessage=await this.client.call('sendPhoto',{
+            chat_id,photo:content.image,
           });
           mediaId=String(mediaMessage.message_id);
         }
