@@ -1,3 +1,4 @@
+import { catalogIcon } from './catalog-icon.js';
 import { addSupplierTools } from './admin/agent-supplier-tools.js';
 import { addWebTools } from './admin/agent-web-tools.js';
 import { createHash } from 'node:crypto';
@@ -103,7 +104,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
       const groups=c.groups || [];
       const groupNames=new Map(groups.map(group=>[group.id,group.name]));
       const categories=c.categories.filter(row=>groupId===undefined || row.group_id===groupId)
-        .map(category=>({...category,groupName:groupNames.get(category.group_id) ?? null}));
+        .map(category=>({...category,icon:local.authGet('catalog-icon:'+category.id) || null,groupName:groupNames.get(category.group_id) ?? null}));
       const byId=new Map(categories.map(category=>[category.id,category]));
       const rows=c.variants.filter(v=>{
         const category=byId.get(v.category_id);
@@ -116,6 +117,27 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
         categories:categories.filter(x=>[x.name,x.groupName].join(' ').toLowerCase().includes(needle) || categoryIds.has(x.id)).slice(0,40),
         total:rows.length,variants:page.map(v=>variantPriceView(v,prices))};
     });
+add('atur_ikon_katalog','Sedang mengatur ikon katalog…',
+    'Atur ikon (set) atau kembali ke banner default (reset). Cari categoryId dengan lihat_katalog. Cari nama ikon di https://dashboardicons.com/ melalui browser. Isi icon dengan nama file PNG tanpa ekstensi, contoh openai atau google-gemini. Ikon divalidasi sebelum disimpan.',
+    {action:choices('set','reset'),categoryId:number,icon:{type:'string',pattern:'^[a-z0-9][a-z0-9-]{0,79}$'}},['action','categoryId'],
+    async(a,ctx)=>{
+      if(ctx.expectedVersion===undefined)throw new Error('Konfirmasi pengaturan ikon diperlukan.');
+      const current=await category(a.categoryId),key='catalog-icon:'+current.id;
+      version(current.version,ctx.expectedVersion);
+      version(local.authGet(key) || null,ctx.expectedIcon);
+      const icon=a.action==='set'?requireValue(a.icon,'Isi nama ikon Dashboard Icons.'):null;
+      if(icon)await catalogIcon(icon);
+      version((await category(a.categoryId)).version,ctx.expectedVersion);
+      version(local.authGet(key) || null,ctx.expectedIcon);
+      local.authSet(key,icon);
+      return {categoryId:current.id,name:current.name,icon,banner:icon?'Ikon katalog':'Banner default'};
+    },async a=>{
+      const current=await category(a.categoryId);
+      if(a.action==='set' && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(a.icon || ''))throw new Error('Isi nama file ikon tanpa ekstensi dari Dashboard Icons.');
+      return {text:a.action==='reset'?'Gunakan banner default untuk '+current.name+'?':'Atur ikon '+current.name+' menjadi '+a.icon+'?',
+        expectedVersion:current.version,expectedIcon:local.authGet('catalog-icon:'+current.id) || null};
+    });
+
   add('kelola_katalog','Sedang memperbarui katalog…','Tambah (add), ubah nama (rename), hapus (delete), atur foto (image), hapus foto (delete_image), pindahkan ke grup (group), atau lepas grup (ungroup). Cari ID dengan lihat_katalog. Untuk group wajib isi groupId. Saat menambah katalog, groupId opsional. Isi photoRef untuk foto.',{action:choices('add','rename','delete','image','delete_image','group','ungroup'),categoryId:number,groupId:number,name:{...string,maxLength:80},photoRef},['action'],
     async (a,ctx)=>{
       const name=a.name?.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('id-ID');
@@ -136,7 +158,7 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
           groupId:a.action==='group'?requireValue(a.groupId,'Pilih grup katalog.'):null});
       }
       const result=await api.categoryAction(current.id,{mode:a.action,expectedVersion:current.version,name:a.action==='rename'?requireValue(name,'Isi nama katalog.'):undefined});
-      if(a.action==='delete')local.authSet(key,null);
+      if(a.action==='delete'){local.authSet(key,null);local.authSet('catalog-icon:'+current.id,null);}
       return result;
     },async a=>{
       if(!['delete','delete_image','group','ungroup'].includes(a.action))return;
