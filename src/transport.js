@@ -32,16 +32,7 @@ export class Transport {
       return {id:String(sent.message_id),kind:'document',fileId:sent.document?.file_id,message:sent};
     }
     if(content.richHtml || content.richMarkdown!==undefined){
-      let mediaHash,mediaId;
-      if(content.separateCatalogImage && content.image){
-        mediaHash='photo:'+createHash('sha256').update(content.image).digest('hex');
-        mediaId=content.edit?.mediaId;
-        if(content.edit?.mediaHash!==mediaHash || !mediaId){
-          const photo=await this.client.call('sendPhoto',{chat_id,photo:content.image});
-          mediaId=String(photo.message_id);
-        }
-      }
-      const image=content.separateCatalogImage ? undefined : content.image;
+      const image=content.image;
       const media=image?[{id:'banner',media:{type:'photo',media:Buffer.isBuffer(image)?'attach://banner':image}}]:undefined;
       const rich_message={...(content.richMarkdown!==undefined?{markdown:(image?'<img src="tg://photo?id=banner"/>\n\n':'')+preserveRichLineBreaks(content.richMarkdown)}:{html:(image?'<img src="tg://photo?id=banner"/>':'')+content.richHtml}),...(media?{media}:{})};
       const payload={chat_id,rich_message,reply_markup:content.markup};
@@ -51,7 +42,7 @@ export class Transport {
         try {
           sent=await this.client.call('editMessageText',{...payload,message_id:Number(edit.id),banner:Buffer.isBuffer(image)?image:undefined});
         } catch(error){
-          if(error.notModified)return {id:String(edit.id),kind:'rich',mediaHash,mediaId};
+          if(error.notModified)return {id:String(edit.id),kind:'rich'};
           if(!error.editUnavailable)throw error;
         }
       }
@@ -59,7 +50,7 @@ export class Transport {
       if(edit && String(edit.id)!==String(sent.message_id)){
         await this.client.call('editMessageReplyMarkup',{chat_id,message_id:Number(edit.id),reply_markup:{inline_keyboard:[]}}).catch(()=>{});
       }
-      return {id:String(sent.message_id),kind:'rich',message:sent,mediaHash,mediaId};
+      return {id:String(sent.message_id),kind:'rich',message:sent};
     }
     let text=content.text || content.caption || '';
     const link=!content.standardMarkdown && !content.html && !content.plain && !content.markup && telegramActionLink(text);

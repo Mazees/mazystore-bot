@@ -83,8 +83,8 @@ export class InteractiveMenu {
     const assetKey=image && menu.route==='buyer' && menu.view?.stage==='variant' ? 'catalog-image:'+menu.view.categoryId : image || menu.banner === false ? undefined : 'menu-banner';
     const record={owner:menu.buyer,jid,menu:reference,done:[],id:null,kind:null,assetKey};
     this.local.authSet('menu:'+token,record);
-    const sent=await this.transport.send(jid,{text,richHtml,separateCatalogImage:isCatalogDetail,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
-    this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId,mediaHash:sent.mediaHash,mediaId:sent.mediaId});
+    const sent=await this.transport.send(jid,{text,richHtml,image:image || (menu.banner === false ? undefined : await readFile(new URL('../assets/menu-banner.png',import.meta.url))),assetKey,markup:{inline_keyboard:keyboard},edit});
+    this.local.authSet('menu:'+token,{...record,id:sent.id,kind:sent.kind,fileId:sent.fileId});
     this.local.authSet('menu-message:'+jid+':'+sent.id,{kind:'menu',menu_token:menu.token || token});
     return {...sent,menuToken:token};
   }
@@ -98,7 +98,7 @@ export class InteractiveMenu {
     if(!record || record.owner!==message.buyer || record.jid!==message.jid || record.id && String(record.id)!==String(message.cardId))return this.transport.text(message.jid,'Pilihan tidak dikenali atau bukan milikmu. Buka /start atau /admin. Tidak ada perubahan pesanan.',message.id+':invalid-menu');
     const key='menu:'+match[1];
     if(!record.id){record.id=String(message.cardId);record.kind=message.cardKind;this.local.authSet(key,record);}
-    const menuCard={id:record.id,kind:record.kind,fileId:record.fileId,assetKey:record.assetKey,mediaHash:record.mediaHash,mediaId:record.mediaId};
+    const menuCard={id:record.id,kind:record.kind,fileId:record.fileId,assetKey:record.assetKey};
     if(match[2].startsWith('p'))return onChoose(record,-1,{...message,refreshMenu:true,navigationPage:Number(match[2].slice(1)),menuCard});
     const index=Number(match[2]),option=record.menu.options[index];
     if(!option || option.url)return;
