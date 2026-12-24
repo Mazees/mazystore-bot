@@ -140,7 +140,7 @@ export class BuyerNavigation {
           items.length?'Pilih menu dibawah ini:':'Belum ada produk.'],
         {stage:group?'catalogGroup':'menu',groupId},entries);
     };
-    const variants = async (categoryId) => {
+    const variants = async (categoryId, groupId=null) => {
       const catalog = await api.catalog();
       const cat = catalog.categories.find(row => row.id === categoryId);
       if (!cat) return menu();
@@ -150,10 +150,11 @@ export class BuyerNavigation {
         const stock=listedStock(v,previews);
         return {type:'variant',id:v.id,inStock:stock>0,catalogRows:[catalogTableRow(v,previews)],label:markUnavailable(stock,`${v.name}\n${catalogPriceText(listedPrice(v,previews))}${v.delivery_mode==='auto'?' · Stok: '+stock:stock>0?' · Ready':''}`)};
       });
-      if(cat.group_id!=null)entries.push({type:'home',id:cat.group_id,label:'Kembali'});
+      const originGroup=groupId!=null && cat.group_id===groupId && catalog.groups?.some(group=>group.id===groupId) ? groupId : null;
+      if(originGroup!=null)entries.push({type:'home',id:originGroup,label:'Kembali'});
       entries.push({type:'home',label:'Katalog utama'},{type:'help',label:'Hubungi admin'});
       const picture=this.local.authGet('catalog-image:'+categoryId);
-      return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId }, entries,
+      return options(cat.name, [rows.length ? '' : 'Belum ada varian.'], { stage: 'variant', categoryId, groupId:originGroup }, entries,
         picture ? Buffer.from(picture,'base64') : undefined);
     };
     const quantityLimit = async v => Math.min(this.config.maxQuantity,available(v),
@@ -171,7 +172,7 @@ export class BuyerNavigation {
         catch(error) { return info(error.message); }
         if (price.total<1) return info('Harga varian supplier belum tersedia.');
       }
-      const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,quantity:amount,price:v.price,expectedTotal:price.total,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
+      const cart = {stage:custom?'quantity_custom':'quantity',variantId:v.id,categoryId:v.category_id,groupId:state.groupId ?? null,quantity:amount,price:v.price,expectedTotal:price.total,terms:v.terms,deliveryMode:v.delivery_mode || 'manual'};
       await save(cart);
       const entries = custom ? [
         {type:'quantitySet',quantity:amount,label:'Kembali ke jumlah',row:0},
@@ -253,16 +254,16 @@ export class BuyerNavigation {
     }
     if(command==='/klaim')return info('Klaim lewat bot belum tersedia. Cek kembali lewat Pesanan saya.');
     if(command==='/start')await this.transport.keyboard(message.jid);
-    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId):menu(message.menuView?.groupId ?? null);
+    if(message.refreshMenu)return message.menuView?.stage==='variant'?variants(message.menuView.categoryId,message.menuView.groupId ?? null):menu(message.menuView?.groupId ?? null);
     const option = message.menuOption;
     if(command==='/menu' || command==='/start')return menu();
     if(option?.type==='home')return menu(option.id ?? null);
     if(option?.type==='catalogGroup')return menu(option.id);
-    if(option?.type==='category')return variants(option.id);
-    if(option?.type==='variant')return quantity({variantId:option.id});
+    if(option?.type==='category')return variants(option.id,message.menuView?.groupId ?? null);
+    if(option?.type==='variant')return quantity({variantId:option.id,groupId:message.menuView?.groupId ?? null});
     if(option?.type==='quantitySet')return quantity({...message.menuView,quantity:option.quantity});
     if(option?.type==='quantityCustom')return quantity(message.menuView,'',true);
-    if(option?.type==='quantityBack')return variants(message.menuView.categoryId);
+    if(option?.type==='quantityBack')return variants(message.menuView.categoryId,message.menuView.groupId ?? null);
     if(option?.type==='quantityCheckout')return checkout(message.menuView);
     const state = c.session;
     if(!option && !command.startsWith('/') && !message.image && !message.hasDocument && state.buyerUiVersion===5 && ['quantity','quantity_custom'].includes(state.stage)) {
@@ -339,7 +340,7 @@ export class BuyerNavigation {
     if (command === '/kembali') {
       if (c.order) return menu();
       const previous = message.menuView || c.session;
-      if (previous.stage === 'quantity') return variants(previous.categoryId);
+      if (previous.stage === 'quantity') return variants(previous.categoryId,previous.groupId ?? null);
       return menu();
     }
     if (command.startsWith('/')) return info('Perintah tersedia:\n/menu: katalog\n/pesanan: status order\n/done: kirim bukti pembayaran\n/batal: batalkan sebelum pembayaran disetujui\n/setujui: setujui penawaran refund\n/chat: link Telegram admin');
