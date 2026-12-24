@@ -730,7 +730,7 @@ export class AdminNavigation {
       choices([{type:'confirmDelete',label:'Ya, hapus permanen'}]);
     } else if(s.screen==='catalogIcon'){
       path+=' › Katalog › Ikon';
-      body='Kirim nama ikon dari Dashboard Icons.\nContoh: google-gemini, openai, netflix\n\nIkon sekarang: '+(this.local.authGet('catalog-icon:'+s.categoryId)||'Banner default')+'\n\nKirim - untuk memakai banner default.';
+      body='Kirim nama ikon dari Dashboard Icons.\nContoh: google-gemini, openai, lobehub:muse. Link ikon dashboardicons.com juga diterima\n\nIkon sekarang: '+(this.local.authGet('catalog-icon:'+s.categoryId)||'Banner default')+'\n\nKirim - untuk memakai banner default.';
     } else if (s.screen === 'addCategory') {
       path += ' › Katalog › Tambah katalog';
       body = 'Ketik nama katalog baru.\nContoh: CANVA PRO\n\nMaksimal 80 karakter. Varian ditambahkan setelah katalog disimpan.';

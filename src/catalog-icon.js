@@ -1,8 +1,27 @@
 import sharp from 'sharp';
 
-export async function catalogIcon(slug) {
-  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug || '')) throw new Error('Gunakan nama ikon Dashboard Icons, contoh google-gemini.');
-  const url = `https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${slug}.png`;
+export function normalizeCatalogIcon(value) {
+  let icon=String(value || '').trim();
+  if(icon.startsWith('https://')){
+    let url;
+    try{url=new URL(icon);}catch{throw new Error('Link ikon tidak valid.');}
+    if(url.origin!=='https://dashboardicons.com' || url.search || url.hash)throw new Error('Gunakan link ikon dari dashboardicons.com.');
+    const external=url.pathname.match(/^\/icons\/external\/lobehub\/([a-z0-9][a-z0-9-]{0,79})\/?$/i);
+    const main=url.pathname.match(/^\/icons\/([a-z0-9][a-z0-9-]{0,79})\/?$/i);
+    if(external)icon='lobehub:'+external[1];
+    else if(main)icon=main[1];
+    else throw new Error('Link ikon ini belum didukung. Gunakan koleksi utama atau LobeHub.');
+  }
+  icon=icon.toLowerCase();
+  if(!/^(?:lobehub:)?[a-z0-9][a-z0-9-]{0,79}$/.test(icon))throw new Error('Gunakan nama ikon atau link Dashboard Icons. Contoh google-gemini atau lobehub:muse.');
+  return icon;
+}
+
+export async function catalogIcon(value) {
+  const slug=normalizeCatalogIcon(value);
+  const url = slug.startsWith('lobehub:')
+    ? `https://cdn.jsdelivr.net/npm/@lobehub/icons-static-png@latest/light/${slug.slice(8)}.png`
+    : `https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${slug}.png`;
   const response = await fetch(url,{signal:AbortSignal.timeout(8000)});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw new Error('Ikon tidak ditemukan atau layanan gambar sedang bermasalah.');
   const chunks=[];

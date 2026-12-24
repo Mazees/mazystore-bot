@@ -1,4 +1,4 @@
-import { catalogIcon } from './catalog-icon.js';
+import { catalogIcon, normalizeCatalogIcon } from './catalog-icon.js';
 import { addSupplierTools } from './admin/agent-supplier-tools.js';
 import { addWebTools } from './admin/agent-web-tools.js';
 import { createHash } from 'node:crypto';
@@ -118,14 +118,14 @@ export function adminAiTools({admin, config, transport, client, runtime, assista
         total:rows.length,variants:page.map(v=>variantPriceView(v,prices))};
     });
 add('atur_ikon_katalog','Sedang mengatur ikon katalog…',
-    'Atur ikon (set) atau kembali ke banner default (reset). Cari categoryId dengan lihat_katalog. Cari nama ikon di https://dashboardicons.com/ melalui browser. Isi icon dengan nama file PNG tanpa ekstensi, contoh openai atau google-gemini. Ikon divalidasi sebelum disimpan.',
-    {action:choices('set','reset'),categoryId:number,icon:{type:'string',pattern:'^[a-z0-9][a-z0-9-]{0,79}$'}},['action','categoryId'],
+    'Atur ikon (set) atau kembali ke banner default (reset). Cari categoryId dengan lihat_katalog. Cari nama ikon di https://dashboardicons.com/ melalui browser. Isi icon dengan nama file PNG tanpa ekstensi, contoh openai atau google-gemini. Ikon divalidasi sebelum disimpan. Boleh isi link dashboardicons.com/icons/nama atau dashboardicons.com/icons/external/lobehub/nama. Ikon LobeHub juga menerima lobehub:muse.',
+    {action:choices('set','reset'),categoryId:number,icon:{type:'string',minLength:1,maxLength:240}},['action','categoryId'],
     async(a,ctx)=>{
       if(ctx.expectedVersion===undefined)throw new Error('Konfirmasi pengaturan ikon diperlukan.');
       const current=await category(a.categoryId),key='catalog-icon:'+current.id;
       version(current.version,ctx.expectedVersion);
       version(local.authGet(key) || null,ctx.expectedIcon);
-      const icon=a.action==='set'?requireValue(a.icon,'Isi nama ikon Dashboard Icons.'):null;
+      const icon=a.action==='set'?normalizeCatalogIcon(a.icon):null;
       if(icon)await catalogIcon(icon);
       version((await category(a.categoryId)).version,ctx.expectedVersion);
       version(local.authGet(key) || null,ctx.expectedIcon);
@@ -133,7 +133,7 @@ add('atur_ikon_katalog','Sedang mengatur ikon katalog…',
       return {categoryId:current.id,name:current.name,icon,banner:icon?'Ikon katalog':'Banner default'};
     },async a=>{
       const current=await category(a.categoryId);
-      if(a.action==='set' && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(a.icon || ''))throw new Error('Isi nama file ikon tanpa ekstensi dari Dashboard Icons.');
+      if(a.action==='set')normalizeCatalogIcon(a.icon);
       return {text:a.action==='reset'?'Gunakan banner default untuk '+current.name+'?':'Atur ikon '+current.name+' menjadi '+a.icon+'?',
         expectedVersion:current.version,expectedIcon:local.authGet('catalog-icon:'+current.id) || null};
     });
