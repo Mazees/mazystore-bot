@@ -1,3 +1,4 @@
+import { catalogIcon } from './catalog-icon.js';
 import { richMenu } from './rich-menu.js';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -73,6 +74,10 @@ export class InteractiveMenu {
     if(isCatalogDetail && menu.view.categoryId && username){
       keyboard.push([{text:'Salin Link Katalog',copy_text:{text:'https://t.me/'+username+'?start=katalog_'+menu.view.categoryId}}]);
     }
+    if(isCatalogDetail){
+      const slug=this.local.authGet('catalog-icon:'+menu.view.categoryId);
+      if(slug){try{image=await catalogIcon(slug);}catch{ /* Use the default banner when the icon service fails. */ }}
+    }
     const {question:ignoredQuestion,footer:ignoredFooter,edit,...reference}=menu;
     // Persist ownership before sending; only a trusted callback from this chat can bind an uncertain send.
     const assetKey=image && menu.route==='buyer' && menu.view?.stage==='variant' ? 'catalog-image:'+menu.view.categoryId : image || menu.banner === false ? undefined : 'menu-banner';
@@ -102,3 +107,4 @@ export class InteractiveMenu {
     if(mutates(option)&&!repeated)this.local.authSet(key,{...record,done:[...record.done,index]});
   }
 }
+
