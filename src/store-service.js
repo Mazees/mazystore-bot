@@ -1,3 +1,4 @@
+import { isManualOrder } from './fulfillment.js';
 import { validateDeliveryTemplate } from './delivery-message.js';
 import { inventoryRoute } from './store-inventory.js';
 import { paymentDue, unpublishedAutoQr } from './payment-deadline.js';
@@ -289,13 +290,11 @@ export async function storeRequest(db, pathName, method, body) {
             AND (v.supplier_markup IS NULL AND ? <= v.supplier_max_cost * ?
               OR v.supplier_markup IS NOT NULL AND ? > 0 AND ? = ? + v.supplier_markup * ?)
             AND EXISTS(SELECT 1 FROM supplier_profiles WHERE id=v.supplier_id AND revision=?)
-            AND ? >= ? + COALESCE((SELECT SUM(supplier_cost) FROM orders WHERE supplier_id=v.supplier_id
-              AND supplier_state IN ('reserved','sending','checking','uncertain') AND status NOT IN ('cancelled','completed','refunded')),0)
           ))`,
         orderId,data.key,data.buyer,quote?.unit ?? null,data.quantity,data.quantity,data.expectedTotal ?? null,data.qrisVersion,quote?.cost ?? null,quote?.costUnit ?? null,
         data.variantId, data.expectedPrice, data.expectedTerms, data.expectedDeliveryMode || null, data.expectedDeliveryMode || null,
         quote?.id ?? null,quote?.sku ?? null,quote?.cost ?? null,quote?.markup ?? null,quote?.cost ?? null,data.quantity,
-        data.expectedTotal ?? null,data.expectedTotal ?? null,quote?.cost ?? null,data.quantity,quote?.revision ?? null,quote?.balance ?? null,quote?.cost ?? null).run();
+        data.expectedTotal ?? null,data.expectedTotal ?? null,quote?.cost ?? null,data.quantity,quote?.revision ?? null).run();
       } catch (error) {
         const retry = await sql(db, 'SELECT * FROM orders WHERE request_key=?', data.key).first();
         if (retry) return retry;
@@ -350,7 +349,7 @@ export async function storeRequest(db, pathName, method, body) {
       if (data.action === 'accept_refund' && order.refund_accepted) fail(409, 'Refund sudah disetujui buyer.');
       if (data.action === 'refund_complete' && !order.refund_accepted) fail(409, 'Tunggu persetujuan refund dari buyer sebelum mengembalikan uang.');
       if (data.action === 'approve' && order.cancel_requested) fail(409, 'Selesaikan permintaan pembatalan terlebih dahulu.');
-      if (['complete','refund'].includes(data.action) && order.supplier_id && order.supplier_state!=='attention') {
+      if (['complete','refund'].includes(data.action) && !isManualOrder(order) && order.supplier_id && order.supplier_state!=='attention') {
         fail(409,'Periksa hasil supplier dan pengiriman sebelum menyelesaikan pesanan atau menawarkan refund.');
       }
       if (['reject_proof','refund'].includes(data.action) || (admin && data.action === 'cancel')) {

@@ -1,3 +1,4 @@
+import { isManualOrder } from './fulfillment.js';
 const sql = (db, query, ...args) => db.prepare(query).bind(...args);
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const encrypted = value => typeof value === 'string' && value.length >= 40 && value.length <= 12000 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
@@ -63,7 +64,7 @@ export async function inventoryRoute(request, db, path, bodyOf, hash) {
     if (method !== 'POST' || !id) fail(405,'Metode tidak tersedia.');
     const data = await bodyOf(request,1300000);
     const order = await sql(db,'SELECT * FROM orders WHERE id=?',id).first();
-    if (!order || !order.buyer.startsWith('tg:') || order.delivery_mode !== 'auto' && !order.supplier_id) fail(409,'Order bukan penyerahan otomatis.');
+    if (!order || !order.buyer.startsWith('tg:') || isManualOrder(order)) fail(409,'Order bukan penyerahan otomatis.');
     if (data.mode === 'prepare') {
       if (order.status !== 'processing') fail(409,'Order tidak sedang diproses.');
       if (!Array.isArray(data.parts) || data.parts.length !== order.quantity || !data.parts.every(p => encrypted(p.payload) && /^[A-Za-z0-9]{10,100}$/.test(p.waId))) fail(400,'Bagian pengiriman tidak valid.');

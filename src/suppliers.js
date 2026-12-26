@@ -4,7 +4,7 @@ import { encryptStock, decryptStock } from './inventory.js';
 import { field, moneyValue, profileFrom, supplierFault, supplierRequest } from './supplier-profile.js';
 import { renderMessage } from './ui.js';
 
-export const heldSupplierOrders = "supplier_state IN ('reserved','sending','checking','uncertain') AND status NOT IN ('cancelled','completed','refunded')";
+export const heldSupplierOrders = "supplier_state IN ('reserved','sending','checking','uncertain') AND status='processing'";
 
 const unavailable = () => supplierFault('SUPPLIER_UNAVAILABLE','Varian sementara belum bisa dipesan. Coba lagi nanti atau pilih varian lain.');
 
@@ -178,17 +178,18 @@ export class Suppliers {
     });
   }
 
-  async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap,supplier_markup:markup},quantity,maxTotal=markup==null ? cap*quantity : Infinity) {
+  async quote({supplier_id:id,supplier_sku:sku,supplier_max_cost:cap,supplier_markup:markup},quantity,maxTotal=markup==null ? cap*quantity : Infinity,checkBalance=true) {
     const entry=await this.get(id);
     if (!entry) throw unavailable();
     try {
       const profile=this.decode(entry);
-      const [items,balance]=await Promise.all([this.catalog(profile),this.readBalance(profile)]);
+      const [items,balance]=await Promise.all([this.catalog(profile),checkBalance ? this.readBalance(profile) : null]);
       const price=this.pricing(profile,items,sku,quantity,markup ?? 0);
-      if (price.stock<quantity || price.cost>maxTotal || balance<price.cost || markup!=null && price.total<1) throw unavailable();
+      if (price.stock<quantity || price.cost>maxTotal || markup!=null && price.total<1) throw unavailable();
+      if(checkBalance && balance<price.cost)throw supplierFault('SUPPLIER_BALANCE_LOW','Saldo supplier tidak mencukupi.');
       return {...price,id,sku,markup:markup ?? null,balance,revision:entry.revision};
     } catch(error) {
-      if (error.code==='SUPPLIER_QUANTITY') throw error;
+      if (['SUPPLIER_QUANTITY','SUPPLIER_BALANCE_LOW'].includes(error.code)) throw error;
       throw unavailable();
     }
   }
@@ -234,8 +235,15 @@ export class Suppliers {
       let quote;
       try {
         quote=await this.quote(order,order.quantity,order.supplier_cost);
-      } catch {
-        await this.markAttention(order,notify,'Saldo, stok, atau modal supplier tidak bisa dikonfirmasi setelah pembayaran.',true);
+      } catch(error) {
+        if(error.code==='SUPPLIER_BALANCE_LOW'){
+          await this.sql(`UPDATE orders SET supplier_state=NULL,delivery_mode='manual',version=version+1,updated_at=CURRENT_TIMESTAMP
+            WHERE id=? AND status='processing' AND supplier_state='reserved'
+            AND NOT EXISTS (SELECT 1 FROM deliveries WHERE order_id=orders.id)`,order.id).run();
+          const current=await this.sql('SELECT * FROM orders WHERE id=?',order.id).first();
+          return {manual:current?.status==='processing' && current?.supplier_state===null};
+        }
+        await this.markAttention(order,notify,'Stok, modal, atau saldo supplier belum dapat dipastikan setelah pembayaran.',true);
         return;
       }
       const claim=await this.sql(`UPDATE orders SET supplier_state='sending',supplier_checked_at=CURRENT_TIMESTAMP,version=version+1
@@ -257,7 +265,7 @@ export class Suppliers {
       const poll=await this.sql(`UPDATE orders SET supplier_checked_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'
         AND supplier_state IN ('sending','checking','uncertain') AND supplier_checked_at<=datetime('now','-50 seconds')`,order.id).run();
       if (!poll.meta.changes) return;
-      if (!params.providerId && profile.purchase.replayOnMissingId) step=profile.purchase;
+      // Resolve an uncertain purchase through its status endpoint and the same order reference.
     }
 
     let ref=null;

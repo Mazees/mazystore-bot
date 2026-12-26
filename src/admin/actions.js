@@ -1,3 +1,4 @@
+import { isManualOrder } from '../fulfillment.js';
 import { orderStatus, money } from './render.js';
 import { claimMessage } from '../contact.js';
 import { renderMessage } from '../ui.js';
@@ -10,7 +11,7 @@ export function orderActions(order) {
     if (!order.cancel_requested) choices.push({ id: 'approve', label: 'Setujui pembayaran' });
     choices.push({ id: 'reject_proof', label: 'Minta bukti ulang' });
   }
-  if (order.status === 'processing' && (!order.supplier_id || order.supplier_state==='attention')) {
+  if (order.status === 'processing' && (!order.supplier_id || isManualOrder(order) || order.supplier_state==='attention')) {
     choices.push({ id: 'complete', label: 'Tandai pesanan selesai' });
     choices.push(order.giveaway_id ? {id:'cancel',label:'Batalkan Giveaway sebelum dikirim'} : {id:'refund',label:'Tawarkan refund ke buyer'});
   }
@@ -50,8 +51,8 @@ export async function executeOrderAction(api, order, pending, autoPayment) {
   throw Object.assign(new Error(message), {status:409,code:'API_AUTOGOPAY_CANCEL',orderId:order.id,uncertain:!paid});
 }
 export async function notifyOrderAction(updated, pending, send, tickets=false) {
-  const content = pending.action === 'approve' && updated.delivery_mode !== 'auto' && !updated.supplier_id
+  const content = pending.action === 'approve' && isManualOrder(updated)
     ? claimMessage(updated, tickets)
-    : renderMessage('MAZY STORE · PESANAN', [`ID Pesanan: ${updated.id}\nStatus: ${orderStatus(updated)}`, pending.reason ? `Catatan admin: ${pending.reason}` : '', pending.action === 'approve' && updated.supplier_id ? 'Pembayaran disetujui. Barang sedang disiapkan melalui supplier.' : pending.action === 'approve' && updated.delivery_mode === 'auto' ? 'Pembayaran disetujui. Barang dari stok sedang disiapkan untuk dikirim otomatis. Status menjadi Selesai setelah seluruh barang berhasil dikirim bot.' : pending.action === 'refund' ? `Admin menawarkan refund sebesar ${money(updated.total)}. Uang belum dikembalikan.\n/setujui - Setujui refund agar admin dapat mengembalikan uang\n/chat - Hubungi admin jika belum sepakat` : pending.action === 'reject_proof' ? 'Silakan kirim ulang foto bukti pembayaran.\n/batal - Batalkan pesanan langsung' : pending.action === 'clear_cancel' ? 'Permintaan pembatalan ditutup sesuai kesepakatan.' : '/pesanan untuk melihat status.']);
+    : renderMessage('MAZY STORE · PESANAN', [`ID Pesanan: ${updated.id}\nStatus: ${orderStatus(updated)}`, pending.reason ? `Catatan admin: ${pending.reason}` : '', pending.action === 'approve' && updated.supplier_id ? 'Pembayaran disetujui. Pesanan sedang diproses.' : pending.action === 'approve' && updated.delivery_mode === 'auto' ? 'Pembayaran disetujui. Barang dari stok sedang disiapkan untuk dikirim otomatis. Status menjadi Selesai setelah seluruh barang berhasil dikirim bot.' : pending.action === 'refund' ? `Admin menawarkan refund sebesar ${money(updated.total)}. Uang belum dikembalikan.\n/setujui - Setujui refund agar admin dapat mengembalikan uang\n/chat - Hubungi admin jika belum sepakat` : pending.action === 'reject_proof' ? 'Silakan kirim ulang foto bukti pembayaran.\n/batal - Batalkan pesanan langsung' : pending.action === 'clear_cancel' ? 'Permintaan pembatalan ditutup sesuai kesepakatan.' : '/pesanan untuk melihat status.']);
   await send(updated.buyer, content, { buyer: updated.buyer, orderId: updated.id, role: 'admin', kind: 'relay', purpose: 'transaction',audience:'buyer',...(pending.action === 'reject_proof' ? {proofReason:pending.reason} : {}) });
 }

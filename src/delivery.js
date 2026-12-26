@@ -1,3 +1,5 @@
+import { isManualOrder } from './fulfillment.js';
+import { claimMessage } from './contact.js';
 import { deliveryPayload } from './delivery-message.js';
 import { randomBytes } from 'node:crypto';
 import { encryptStock, decryptStock } from './inventory.js';
@@ -9,6 +11,15 @@ export class AutoDelivery {
     this.api=api;this.transport=transport;this.local=local;this.config=config;
     this.running=false;this.requested=false;this.testimonials=new Testimonials(local,transport);
   }
+  async notifyManual(order) {
+    const context={buyer:order.buyer,orderId:order.id,role:'admin',kind:'relay',purpose:'transaction'};
+    await this.transport.text(this.config.adminId,
+      renderMessage('ADMIN · PESANAN',[`ID: ${order.id}
+Penyerahan: Manual`,'Saldo supplier kurang. Serahkan barang melalui alur manual, lalu tandai pesanan Selesai.']),
+      'supplier:'+order.id+':manual:admin',{...context,audience:'admin'});
+    await this.transport.text(order.buyer,claimMessage(order,Boolean(this.transport.support)),
+      'supplier:'+order.id+':manual:buyer',{...context,audience:'buyer'});
+  }
   async tick() {
     if(this.running || !this.transport.client || this.transport.draining)return;
     this.running=true;this.requested=false;
@@ -17,11 +28,13 @@ export class AutoDelivery {
       for(const order of orders) {
         if(!order.buyer.startsWith('tg:'))continue;
         try {
+        if(order.supplier_id && isManualOrder(order)){await this.notifyManual(order);continue;}
         let {parts}=await this.api.deliveryParts(order.id);
         if (!parts.length && order.supplier_id) {
-          await this.api.suppliers.prepare(order,(item,message)=>this.transport.text(this.config.adminId,
+          const prepared=await this.api.suppliers.prepare(order,(item,message)=>this.transport.text(this.config.adminId,
             renderMessage('ADMIN · SUPPLIER API',[`ID: ${item.id}`,message]),
             `supplier:${item.id}:${message}`,{buyer:item.buyer,orderId:item.id,role:'admin',kind:'relay',purpose:'transaction'}));
+          if(prepared?.manual){await this.notifyManual(await this.api.order(order.id));continue;}
           ({parts}=await this.api.deliveryParts(order.id));
           if (!parts.length) continue;
         }

@@ -1,3 +1,4 @@
+import { isManualOrder } from './fulfillment.js';
 import { catalogEntries } from './catalog-groups.js';
 import { needsProof } from './proof.js';
 import { SocialLinks } from './social-links.js';
@@ -14,7 +15,7 @@ export const labels = statusLabels;
 const markUnavailable = (stock,label) => stock>0?label:label.split('\n').map(line=>'~~'+line+'~~').join('\n');
 const orderFeeText = fee => fee>0?'\nBiaya pesanan: '+money(fee):'';
 const catalogPriceText = price => price==null?'Harga belum tersedia':money(price);
-const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}${orderFeeText(o.total-o.unit_price*o.quantity)}\nTotal: ${money(o.total)}\nStatus: ${orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
+const orderText = o => `ID Pesanan: ${o.id}\nProduk: ${o.product}\nVarian: ${o.variant}\nJumlah: ${o.quantity}\nHarga satuan: ${money(o.unit_price)}${orderFeeText(o.total-o.unit_price*o.quantity)}\nTotal: ${money(o.total)}\nStatus: ${o.status==='processing' ? statusLabels.processing : orderStatus(o)}${o.cancel_requested ? '\nAda permintaan pembatalan.' : ''}`;
 const expiredPayment = order => Boolean(order && (order.status==='awaiting_payment' || order.status==='awaiting_proof' && order.payment_method==='manual') && Date.now()>=paymentDeadline(order));
 
 export class BuyerNavigation {
@@ -112,9 +113,9 @@ export class BuyerNavigation {
       if(needsProof(c.order))return requestProof();
       if(c.order.status==='awaiting_payment' && c.order.payment_method==='autogopay' && c.order.cancel_requested)return cancellingStatus();
       if(c.order.status==='awaiting_payment')return showPayment(c.order);
-      const content = c.order.status === 'processing' && c.order.delivery_mode !== 'auto' && !c.order.supplier_id
+      const content = c.order.status === 'processing' && isManualOrder(c.order)
         ? claimMessage(c.order, Boolean(support))
-        : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : c.order.supplier_state==='attention' || c.order.supplier_state==='uncertain' ? 'Pesanan sedang diperiksa admin. Gunakan /chat kalau perlu bantuan.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
+        : renderMessage('MAZY STORE · PESANAN', [orderText(c.order), c.order.status === 'review' ? 'Bukti sedang diperiksa admin.' : c.order.status === 'refund_pending' ? c.order.refund_accepted ? 'Refund sudah kamu setujui. Tunggu admin mengembalikan uang.' : 'Admin menawarkan refund. Pilih Setujui refund sebelum admin mengembalikan uang.' : c.order.supplier_state==='attention' || c.order.supplier_state==='uncertain' ? 'Pesanan sedang diproses. /chat untuk menghubungi admin.' : 'Barang dikirim otomatis oleh bot. Status menjadi Selesai setelah seluruh barang berhasil dikirim.']);
       return commands(content,[...(support?.orderOptions(c.order) || []),...(['awaiting_proof','review'].includes(c.order.status)?[{label:'Batalkan pesanan',command:'/batal'}]:[]),...(c.order.status==='refund_pending'&&!c.order.refund_accepted?[{label:'Setujui refund',buttonText:'Setujui refund',command:'/setujui'}]:[]),{label:'Hubungi admin',command:'/chat'},{label:'Katalog utama',command:'/menu'}],c.order.id);
     };
     const options = async (title, sections, state, entries, image) => {

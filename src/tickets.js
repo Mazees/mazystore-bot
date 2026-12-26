@@ -1,3 +1,4 @@
+import { isManualOrder } from './fulfillment.js';
 import { randomUUID } from 'node:crypto';
 import { executeOrderAction, notifyOrderAction, orderActions } from './admin/actions.js';
 import { money, orderStatus } from './admin/render.js';
@@ -85,7 +86,7 @@ export class SupportTickets {
 
   orderOptions(order) {
     return [
-      ...(order.status==='processing' && order.delivery_mode==='manual' && !order.supplier_id ? [{label:'Klaim Pesanan',buttonText:'Klaim Pesanan',command:'/klaim'}] : []),
+      ...(order.status==='processing' && isManualOrder(order) ? [{label:'Klaim Pesanan',buttonText:'Klaim Pesanan',command:'/klaim'}] : []),
       {label:'Laporkan Masalah',buttonText:'Laporkan Masalah',command:'/lapor'},
     ];
   }
@@ -177,7 +178,7 @@ export class SupportTickets {
     if(current){
       const customer=await this.api.customer(buyer).catch(()=>null);
       const order=customer?.order;
-      if(order?.buyer===buyer && order.status==='processing' && order.delivery_mode==='manual' && !order.supplier_id &&
+      if(order?.buyer===buyer && order.status==='processing' && isManualOrder(order) &&
         this.local.authGet(this.key('claim',order.id))?.threadId===current.threadId)this.cardForClaim(topic,order);
     }
     return topic;
@@ -252,7 +253,7 @@ export class SupportTickets {
   }
   async claim(buyer,id,profile) {
     const order=await this.ownedOrder(buyer,id);
-    if(order?.status!=='processing' || order.delivery_mode!=='manual' || order.supplier_id)return this.send(buyer,'Klaim tersedia untuk pesanan manual yang berstatus Diproses.');
+    if(order?.status!=='processing' || !isManualOrder(order))return this.send(buyer,'Klaim tersedia untuk pesanan manual yang berstatus Diproses.');
     const topic=await this.prepareTopic(buyer,profile);
     this.cardForClaim(topic,order);
     return this.sendBuyerChat(topic,`**Klaim ${order.id}**\n\nKlaim masuk ke antrean admin. Buka sesi chat untuk mengirim pesan ke admin.`);
@@ -461,7 +462,7 @@ export class SupportTickets {
     if(claim?.buyer!==topic.buyer || claim.threadId!==topic.threadId)return;
     const order=await this.ownedOrder(topic.buyer,id);
     const updatedAction=['refund','offer'].includes(action)?'refund':'complete';
-    if(order?.status!=='processing' || order.delivery_mode!=='manual' || order.supplier_id || !orderActions(order).some(choice=>choice.id===updatedAction)){
+    if(order?.status!=='processing' || !isManualOrder(order) || !orderActions(order).some(choice=>choice.id===updatedAction)){
       return this.forum(topic,'Tindakan ini sudah tidak tersedia untuk pesanan '+id+'. Gunakan /pesanan untuk melihat statusnya.');
     }
     if(action==='complete')return this.forum(topic,'Barang untuk **'+id+'** sudah diserahkan ke buyer?',[
